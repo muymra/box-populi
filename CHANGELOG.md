@@ -4,6 +4,8 @@ Box Populi uses semantic versioning and stays at 0.x until Carlo calls a 1.0 (DE
 
 ## Unreleased
 
+## 0.14.0 (2026-11-29)
+
 **Upgrading:** four migrations, `0029_suspension_kept.sql` to `0032_catalog_marks.sql` (a table, three columns, an index and triggers). On Cloudflare, note a Time Travel bookmark and export a backup first, then apply them before deploying (SELF_HOSTING.md "Upgrading"). Docker, Vercel and Netlify apply them on their first request. No new settings and no demo reseed. Docker hosts get compression from the updated `Caddyfile`.
 
 - Choosing a PIN refuses the ones anyone would try first: one digit six times, runs like 123456 or 654321, and repeats like 121212. PINs already set keep working.
