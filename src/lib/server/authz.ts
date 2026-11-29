@@ -3,7 +3,7 @@
 // Instance admin status grants nothing here.
 import { error, redirect, type RequestEvent } from '@sveltejs/kit';
 import { one, type DB } from './db.ts';
-import { atLeast } from './permissions.ts';
+import { atLeast, type Actor } from './permissions.ts';
 import { touchLastSeen } from './groups.ts';
 import { awayRefreshDue, refreshAwayStatements } from './away.ts';
 import type { AwaySetting } from '#lib/away.ts';
@@ -74,6 +74,7 @@ async function loadGroup(db: DB, groupId: string, userId: string | null) {
 		filler_max_weight: number;
 		stale_days: number;
 		catalog_version: number;
+		marks_version: number;
 		chat_url: string | null;
 		probation: number;
 		away_months: number | null;
@@ -91,7 +92,7 @@ async function loadGroup(db: DB, groupId: string, userId: string | null) {
 	}>(
 		db,
 		`SELECT g.id, g.name, g.is_demo, g.suspended_at, g.suspended_reason, g.archived_at, u.name AS archived_by_name,
-		        g.code, g.link_key, g.theme, g.nights_by, g.filler_max_minutes, g.filler_max_weight, g.stale_days, g.catalog_version, g.chat_url, g.probation,
+		        g.code, g.link_key, g.theme, g.nights_by, g.filler_max_minutes, g.filler_max_weight, g.stale_days, g.catalog_version, g.marks_version, g.chat_url, g.probation,
 		        g.away_months, g.away_hides, g.away_checked_at,
 		        m.role, m.joined_at, m.last_seen_at, m.off_shelf, m.waiting_since,
 		        -- Aliased: the group has a suspended_at of its own (the host's, D53), and a second column of
@@ -136,6 +137,8 @@ export type GroupExtras = {
 	/** How far back the shelf's "Not played lately" looks (D71). */
 	staleDays: number;
 	catalogVersion: number;
+	/** The ETag of the group's marks, when each game was last played and who loves it (D90). */
+	marksVersion: number;
 	/** The group's chat link (D78). For members only, like the code. */
 	chatUrl: string | null;
 	/** When the caller joined, for the new member's note about the chat (D78). */
@@ -186,6 +189,7 @@ async function checkGroup(event: RequestEvent, db: DB, groupId: string): Promise
 		filler: { maxMinutes: row.filler_max_minutes, maxWeight: row.filler_max_weight },
 		staleDays: row.stale_days,
 		catalogVersion: row.catalog_version,
+		marksVersion: row.marks_version,
 		chatUrl: row.chat_url,
 		joinedAt: row.joined_at,
 		probation: row.probation === 1,
@@ -224,7 +228,7 @@ async function checkGroup(event: RequestEvent, db: DB, groupId: string): Promise
 }
 
 /**
- * Members with at least `minRole`. Always refuses the demo group, refuses suspended groups unless
+ * Members with at least `minRole`, with the caller as the actor the library's changes take. Always refuses the demo group, refuses suspended groups unless
  * `allowSuspended` is set (leaving, and the owner deleting the group), and archived ones unless
  * `allowArchived` is set (restoring, and deleting for good). Refuses a member suspended in this group,
  * and one waiting to be let in unless `ownShelf` is set: an action on the caller's own shelf (D79).
@@ -235,7 +239,7 @@ export async function requireRole(
 	groupId: string,
 	minRole: Role,
 	opts: { allowSuspended?: boolean; allowArchived?: boolean; ownShelf?: boolean } = {}
-): Promise<GroupAccess & { role: Role }> {
+): Promise<GroupAccess & { role: Role; actor: Actor }> {
 	const access = await requireRead(event, db, groupId);
 	if (access.group.isDemo) error(403, 'The demo group is read-only');
 	if (access.group.suspended && !opts.allowSuspended) error(403, 'This group is suspended by the host');
@@ -243,7 +247,8 @@ export async function requireRole(
 	if (!access.role || !atLeast(access.role, minRole)) error(403, 'You do not have permission to do that');
 	if (access.standing === 'suspended') error(403, 'You’re suspended in this group, so you can look but not change anything here.');
 	if (access.standing === 'waiting' && !opts.ownShelf) error(403, 'You can add your games while you wait; the rest opens once you’re let in.');
-	return { ...access, role: access.role };
+	// A role means a membership, and checkGroup only finds one for a signed-in caller.
+	return { ...access, role: access.role, actor: { id: requireUser(event).id, role: access.role } };
 }
 
 /**
@@ -251,11 +256,13 @@ export async function requireRole(
  * the caller's own shelf or the shared games cache rather than one group. With the group the page
  * belongs to, it's `requireRole(member)` on that group. Without one, the caller needs a membership
  * in at least one group that's neither suspended nor the demo. A shelf shows in every group its
- * owner is in, suspended ones included (TECH.md "Authorization").
+ * owner is in, suspended ones included (TECH.md "Authorization"). With `full`, someone waiting to be
+ * let in is refused too: for changes beyond their own shelf, such as merging a typed-in game that
+ * other members' plays and copies point at into a BGG game (D57, D79).
  */
-export async function requireActiveMember(event: RequestEvent, db: DB, groupId: string | null): Promise<void> {
+export async function requireActiveMember(event: RequestEvent, db: DB, groupId: string | null, opts: { full?: boolean } = {}): Promise<void> {
 	if (groupId) {
-		await requireRole(event, db, groupId, 'member', { ownShelf: true });
+		await requireRole(event, db, groupId, 'member', { ownShelf: !opts.full });
 		return;
 	}
 	const user = requireUser(event);
@@ -263,8 +270,10 @@ export async function requireActiveMember(event: RequestEvent, db: DB, groupId: 
 	const row = await one(
 		db,
 		`SELECT 1 AS x FROM memberships m JOIN groups g ON g.id = m.group_id
-		 WHERE m.user_id = ?1 AND m.suspended_at IS NULL AND g.suspended_at IS NULL AND g.archived_at IS NULL AND g.is_demo = 0 LIMIT 1`,
-		user.id
+		 WHERE m.user_id = ?1 AND m.suspended_at IS NULL AND (?2 = 0 OR m.waiting_since IS NULL)
+		   AND g.suspended_at IS NULL AND g.archived_at IS NULL AND g.is_demo = 0 LIMIT 1`,
+		user.id,
+		opts.full ? 1 : 0
 	);
 	if (!row) error(403, 'Only members of a group that isn’t suspended can do that.');
 }

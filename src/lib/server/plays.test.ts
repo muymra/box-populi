@@ -1,10 +1,12 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createTestDb } from './testing/d1.ts';
 import { all, deleteGroupStatements, deletePersonStatements, one, readAll, run } from './db.ts';
-import { deletePlay, loadPlays, parsePlayForm, playOutcomesRead, playsPageRead, playsRead, playRules, savePlay, setCoopRules, setPodiumPoints, setPointsByComplexity, playYearsRead, standingsRead, cachedStandingsRead, standingsFor, cachedOutcomesRead, outcomesFor, LEVEL_OR_ONE, type Actor } from './plays.ts';
+import { deletePlay, loadPlays, parsePlayForm, playOutcomesRead, playsPageRead, playsRead, playRules, savePlay, setCoopRules, setPodiumPoints, setPointsByComplexity, playYearsRead, standingsRead, cachedStandingsRead, standingsFor, cachedOutcomesRead, outcomesFor, LEVEL_OR_ONE, yearStart, addCounts, type CachedStandings } from './plays.ts';
+import type { Actor } from './permissions.ts';
 import { complexityLevel } from '#lib/catalog/buckets.ts';
 import { assembleNights, nightReads } from './nights.ts';
-import { loadCatalog } from './catalog.ts';
+import { marksJson } from './catalog.ts';
+import type { CatalogMarks } from '#lib/catalog/types.ts';
 import {
 	csvField,
 	fillPlaces,
@@ -22,11 +24,16 @@ import {
 	DEFAULT_PLAY_RULES,
 	type Play,
 	type PlayPlayer,
-	type PlayRules
+	type PlayRules,
+	type StandingCounts
 } from '#lib/plays.ts';
 
 /** The default rules with other podium points. */
 const scored = (points: number[]): PlayRules => ({ ...DEFAULT_PLAY_RULES, points });
+/** The kept-count tests' today, so "this year" is 2026 whenever they run. */
+const IN_2026 = Date.parse('2026-11-29T12:00:00Z');
+/** Whether every part of a kept period is current. */
+const isKept = (c: CachedStandings) => c.parts.every((p) => p.value != null);
 
 describe('play rules', () => {
 	it('ranks scores with shared places, low or high, and puts missing scores last', () => {
@@ -302,16 +309,29 @@ describe('saving plays', () => {
 		await run(db, `INSERT INTO copies (user_id, game_id, added_at) VALUES ('ada', 1, 0), ('out', 2, 0)`);
 	});
 
-	it('logs a play of a shelf game, bumps the catalog and shows it as last played', async () => {
-		const before = await version();
+	it('logs a play of a shelf game and shows it as last played in the marks, leaving the catalog (D90)', async () => {
+		const marksVersion = async () => (await one<{ v: number }>(db, `SELECT marks_version AS v FROM groups WHERE id = 'g1'`))!.v;
+		const lastPlayed = async () => (JSON.parse(await marksJson(db, 'g1', await marksVersion())) as CatalogMarks).played[1];
+		const before = { catalog: await version(), marks: await marksVersion() };
 		const saved = await savePlay(db, 'g1', ada, 1, input(), undefined, 5);
 		expect(saved.ok).toBe(true);
-		expect(await version()).toBe(before + 1);
+		expect(await version()).toBe(before.catalog);
+		expect(await marksVersion()).toBeGreaterThan(before.marks);
 		const plays = await loadPlays(db, 'g1');
 		expect(plays).toHaveLength(1);
 		expect(plays[0]).toMatchObject({ gameName: 'Alpha', loggedBy: 'ada', players: [{ userId: 'ada', place: 1 }, { guestName: 'Sam', place: 2 }] });
-		const catalog = await loadCatalog(db, 'g1', await version());
-		expect(catalog.games.find((g) => g.id === 1)?.lastPlayed).toBe('2026-11-07');
+		expect(await lastPlayed()).toBe('2026-11-07');
+		// Fixing the places keeps the game and the date, so the marks stay too; a new date moves them.
+		if (!saved.ok) return;
+		const logged = await marksVersion();
+		const swapped = [{ userId: 'ada', guestName: null, place: 2, score: null }, { userId: null, guestName: 'Sam', place: 1, score: null }];
+		expect((await savePlay(db, 'g1', ada, 1, input(swapped), saved.value, 6)).ok).toBe(true);
+		expect(await marksVersion()).toBe(logged);
+		expect((await savePlay(db, 'g1', ada, 1, { ...input(swapped), playedOn: '2026-11-06' }, saved.value, 7)).ok).toBe(true);
+		expect(await lastPlayed()).toBe('2026-11-06');
+		expect((await deletePlay(db, 'g1', ada, saved.value)).ok).toBe(true);
+		expect(await lastPlayed()).toBeUndefined();
+		expect(await version()).toBe(before.catalog);
 	});
 
 	it('reads who finished where the same as the full read, in the same order, for a person or a period (D70)', async () => {
@@ -561,16 +581,16 @@ describe('the leaderboard counted in SQL (D70)', () => {
 		await run(db, `INSERT INTO groups (id, name, code, created_at) VALUES ('g2', 'H', 'BBBBB', 0)`);
 		await run(db, `INSERT INTO plays (id, group_id, game_id, played_on, created_at) VALUES ('q1', 'g2', 1, '2026-01-01', 1)`);
 		const version = async (group: string) => (await one<{ v: number }>(db, 'SELECT standings_version AS v FROM groups WHERE id = ?1', group))!.v;
-		const kept = async () => (await readAll(db, { c: cachedStandingsRead(db, 'g1') })).c;
+		const kept = async () => (await readAll(db, { c: cachedStandingsRead(db, 'g1', undefined, undefined, IN_2026) })).c;
 		await standingsFor(db, await kept());
-		expect((await kept()).value).not.toBeNull();
+		expect(isKept(await kept())).toBe(true);
 
 		// Turned on: counted again, now with levels; saving it unchanged leaves the kept counts alone.
 		await setPointsByComplexity(db, 'g1', { id: 'ada', role: 'owner' }, 'on');
-		expect((await kept()).value).toBeNull();
+		expect(isKept(await kept())).toBe(false);
 		await standingsFor(db, await kept());
 		await setPointsByComplexity(db, 'g1', { id: 'ada', role: 'owner' }, 'on');
-		expect((await kept()).value).not.toBeNull();
+		expect(isKept(await kept())).toBe(true);
 
 		const before = { g1: await version('g1'), g2: await version('g2') };
 		// Within a level (unknown and 1.4 both count as 1; 1.6 and 2.4 are both 2): nothing moves.
@@ -607,14 +627,14 @@ describe('the leaderboard counted in SQL (D70)', () => {
 
 	it('keeps the counts until plays, seats or members change (D82)', async () => {
 		const fresh = async () => (await readAll(db, { c: standingsRead(db, 'g1', '2026-01-01') })).c;
-		const cached = async () => (await readAll(db, { c: cachedStandingsRead(db, 'g1', '2026-01-01') })).c;
+		const cached = async () => (await readAll(db, { c: cachedStandingsRead(db, 'g1', '2026-01-01', undefined, IN_2026) })).c;
 		const stored = async () => (await one<{ n: number }>(db, 'SELECT COUNT(*) AS n FROM plays_cache'))!.n;
 		// Nothing kept yet: counted, then kept.
-		expect((await cached()).value).toBeNull();
+		expect((await cached()).parts[0].value).toBeNull();
 		expect(await standingsFor(db, await cached())).toEqual(await fresh());
 		expect(await stored()).toBe(1);
 		// Kept: read back as counted, without counting.
-		expect((await cached()).value).toEqual(await fresh());
+		expect((await cached()).parts[0].value).toEqual(await fresh());
 		// Each change makes the next read count again, and the new count is what's kept.
 		const changes = [
 			`INSERT INTO plays (id, group_id, game_id, played_on, created_at) VALUES ('p10', 'g1', 1, '2026-05-01', 10)`,
@@ -630,12 +650,12 @@ describe('the leaderboard counted in SQL (D70)', () => {
 		for (const change of changes) {
 			await run(db, change);
 			const after = await cached();
-			expect(after.value, change).toBeNull();
+			expect(after.parts[0].value, change).toBeNull();
 			expect(await standingsFor(db, after)).toEqual(await fresh());
-			expect((await cached()).value).toEqual(await fresh());
+			expect((await cached()).parts[0].value).toEqual(await fresh());
 		}
-		// A period of its own, kept apart; and the group's deletion takes its rows.
-		await standingsFor(db, (await readAll(db, { c: cachedStandingsRead(db, 'g1') })).c);
+		// A period of its own, kept apart (all time is the years before and this one); and the group's deletion takes its rows.
+		await standingsFor(db, (await readAll(db, { c: cachedStandingsRead(db, 'g1', undefined, undefined, IN_2026) })).c);
 		expect(await stored()).toBe(2);
 		await db.batch(deleteGroupStatements(db, 'g1'));
 		expect(await stored()).toBe(0);
@@ -651,12 +671,76 @@ describe('the leaderboard counted in SQL (D70)', () => {
 		expect((await cached()).value).toBeNull();
 		expect(await outcomesFor(db, await cached())).toEqual(await fresh());
 		// Kept apart from the leaderboard's counts and from other members' histories.
-		await standingsFor(db, (await readAll(db, { c: cachedStandingsRead(db, 'g1') })).c);
+		await standingsFor(db, (await readAll(db, { c: cachedStandingsRead(db, 'g1', undefined, undefined, IN_2026) })).c);
 		expect((await readAll(db, { c: cachedOutcomesRead(db, 'g1', 'ada') })).c.value).toBeNull();
 	});
 
+	it('keeps the years before this one apart, so a play logged now leaves them counted (D90)', async () => {
+		const now = Date.now();
+		const y = new Date(now).getUTCFullYear();
+		const byUser = (rows: readonly StandingCounts[]) => [...rows].sort((a, b) => a.userId.localeCompare(b.userId));
+		const allTime = async () => (await readAll(db, { c: cachedStandingsRead(db, 'g1') })).c;
+		const fresh = async () => byUser((await readAll(db, { c: standingsRead(db, 'g1') })).c);
+		await run(db, `INSERT INTO plays (id, group_id, game_id, played_on, created_at) VALUES ('old', 'g1', 1, '${y - 1}-06-01', 20)`);
+		await run(db, `INSERT INTO play_players (play_id, seat, user_id, place) VALUES ('old', 0, 'ada', 1), ('old', 1, 'bo', 2)`);
+		const first = await allTime();
+		expect(first.parts.map((p) => [p.since, p.before])).toEqual([['0000-01-01', yearStart(now)], [yearStart(now), '9999-12-31']]);
+		expect(byUser(await standingsFor(db, first))).toEqual(await fresh());
+		expect(isKept(await allTime())).toBe(true);
+		// A play this year: only this year's part counts again. (On 31 December the database already
+		// counts the closing year as past, so both do; the sum is right either way.)
+		await run(db, `INSERT INTO plays (id, group_id, game_id, played_on, created_at) VALUES ('now', 'g1', 1, '${y}-01-02', 21)`);
+		await run(db, `INSERT INTO play_players (play_id, seat, user_id, place) VALUES ('now', 0, 'bo', 1), ('now', 1, 'cy', 2)`);
+		const afterNow = await allTime();
+		if (new Date(now).toISOString().slice(5, 10) !== '12-31') expect(afterNow.parts.map((p) => p.value != null)).toEqual([true, false]);
+		expect(byUser(await standingsFor(db, afterNow))).toEqual(await fresh());
+		// A play before this year changing counts the past again.
+		await run(db, `UPDATE play_players SET place = 1 WHERE play_id = 'old' AND user_id = 'bo'`);
+		expect((await allTime()).parts[0].value).toBeNull();
+		expect(byUser(await standingsFor(db, await allTime()))).toEqual(await fresh());
+		// So does anyone joining or leaving, for both.
+		await run(db, `DELETE FROM memberships WHERE group_id = 'g1' AND user_id = 'cy'`);
+		expect(isKept(await allTime())).toBe(false);
+		expect(byUser(await standingsFor(db, await allTime()))).toEqual(await fresh());
+		// A past year alone is kept under the past's counter.
+		const lastYear = (await readAll(db, { c: cachedStandingsRead(db, 'g1', `${y - 1}-01-01`, yearStart(now)) })).c;
+		expect(lastYear.parts.map((p) => p.key)).toEqual([`past-standings ${y - 1}-01-01 ${yearStart(now)}`]);
+	});
+
+	it('adds two periods’ counts as one', () => {
+		const a = { userId: 'ada', plays: 2, wins: 1, coopWins: 1, coopScored: 2, scored: [1, 1, 0, 0, 0], latest: '2025-01-01' };
+		const b = { userId: 'ada', plays: 1, wins: 0, coopWins: 0, coopScored: 0, scored: [0, 1, 0, 0, 0], latest: '2026-02-01' };
+		const c = { userId: 'bo', plays: 1, wins: 1, coopWins: 0, coopScored: 0, scored: [1, 0, 0, 0, 0], latest: '2026-03-01' };
+		expect(addCounts([[a], [b, c]])).toEqual([{ userId: 'ada', plays: 3, wins: 1, coopWins: 1, coopScored: 2, scored: [1, 2, 0, 0, 0], latest: '2026-02-01' }, c]);
+	});
+
+	it('keeps each member’s history under their own counter: a play they’re not in leaves it (D90)', async () => {
+		const kept = async (user: string) => (await readAll(db, { c: cachedOutcomesRead(db, 'g1', user) })).c;
+		await outcomesFor(db, await kept('dee'));
+		await outcomesFor(db, await kept('ada'));
+		await run(db, `INSERT INTO plays (id, group_id, game_id, played_on, created_at) VALUES ('px', 'g1', 1, '2026-06-01', 30)`);
+		await run(db, `INSERT INTO play_players (play_id, seat, user_id, place) VALUES ('px', 0, 'ada', 1), ('px', 1, 'bo', 2)`);
+		expect((await kept('dee')).value).not.toBeNull();
+		expect((await kept('ada')).value).toBeNull();
+		// Joining, leaving and the points don't touch a history.
+		await run(db, `INSERT INTO memberships (group_id, user_id, role, joined_at, last_seen_at) VALUES ('g1', 'eve', 'member', 9, 0)`);
+		await setPointsByComplexity(db, 'g1', { id: 'ada', role: 'owner' }, 'on');
+		expect((await kept('dee')).value).not.toBeNull();
+		// A play's date moving reaches everyone in it.
+		const deePlay = (await one<{ id: string }>(db, `SELECT play_id AS id FROM play_players WHERE user_id = 'dee' LIMIT 1`))!.id;
+		await run(db, `UPDATE plays SET played_on = '2026-06-02' WHERE id = ?1`, deePlay);
+		expect((await kept('dee')).value).toBeNull();
+		expect(await outcomesFor(db, await kept('dee'))).toEqual((await readAll(db, { c: playOutcomesRead(db, 'g1', { withUser: 'dee' }) })).c);
+		// Someone outside the group: counted, never kept; and leaving takes a member's kept history.
+		expect((await kept('zed')).version).toBeNull();
+		await outcomesFor(db, await kept('zed'));
+		expect(await one(db, `SELECT 1 AS x FROM plays_cache WHERE key = 'outcomes zed'`)).toBeNull();
+		await run(db, `DELETE FROM memberships WHERE group_id = 'g1' AND user_id = 'dee'`);
+		expect(await one(db, `SELECT 1 AS x FROM plays_cache WHERE key = 'outcomes dee'`)).toBeNull();
+	});
+
 	it('forgets a group’s counts when one of its members deletes their account', async () => {
-		await standingsFor(db, (await readAll(db, { c: cachedStandingsRead(db, 'g1') })).c);
+		await standingsFor(db, (await readAll(db, { c: cachedStandingsRead(db, 'g1', undefined, undefined, IN_2026) })).c);
 		await db.batch(deletePersonStatements(db, 'bo'));
 		expect(await one(db, 'SELECT 1 AS x FROM plays_cache')).toBeNull();
 	});

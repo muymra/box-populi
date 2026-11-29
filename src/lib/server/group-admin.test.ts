@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createTestDb } from './testing/d1.ts';
-import { all, deletePersonStatements, one, run } from './db.ts';
+import { all, deleteGroupStatements, deletePersonStatements, one, run } from './db.ts';
+import { leaveGroup } from './identity.ts';
 import {
 	archiveGroup,
 	claimOwnership,
@@ -22,9 +23,9 @@ import {
 	memberPlace,
 	setFillerRule,
 	setStaleDays,
-	groupThemeFor,
-	type Actor
+	groupThemeFor
 } from './group-admin.ts';
+import type { Actor } from './permissions.ts';
 import { lastActive } from '../time.ts';
 import { joinGroup } from './groups.ts';
 
@@ -330,6 +331,37 @@ describe('probation and suspending (D79)', () => {
 		expect((await suspendMember(db, 'g1', owner, 'cy', '')).ok).toBe(true);
 		// A suspended co-admin can't be made the owner.
 		expect((await transferOwnership(db, 'g1', owner, 'cy', 'Cy')).ok).toBe(false);
+	});
+
+	it('keeps a suspension when the member leaves or is removed, and puts it back when they join again (D90)', async () => {
+		const row = async (id: string) =>
+			one<{ at: number | null; by: string | null; note: string | null }>(db, "SELECT suspended_at AS at, suspended_by AS by, suspended_note AS note FROM memberships WHERE group_id = 'g1' AND user_id = ?1", id);
+		await suspendMember(db, 'g1', admin, 'bo', 'Talk to me', 50);
+		expect(await leaveGroup(db, 'bo', 'g1')).toEqual({ ok: true });
+		expect(await row('bo')).toBeNull();
+		await joinGroup(db, { groupId: 'g1', userId: 'bo', now: 60 });
+		expect(await row('bo')).toEqual({ at: 50, by: 'cy', note: 'Talk to me' });
+		expect(await all(db, 'SELECT * FROM kept_suspensions')).toEqual([]);
+		// Removed while suspended: the same.
+		expect((await removeMember(db, 'g1', owner, 'bo')).ok).toBe(true);
+		await joinGroup(db, { groupId: 'g1', userId: 'bo', now: 70 });
+		expect(await row('bo')).toEqual({ at: 50, by: 'cy', note: 'Talk to me' });
+		// Reinstated, then leaving and coming back is an ordinary return.
+		await reinstateMember(db, 'g1', owner, 'bo');
+		await leaveGroup(db, 'bo', 'g1');
+		await joinGroup(db, { groupId: 'g1', userId: 'bo', now: 80 });
+		expect(await row('bo')).toEqual({ at: null, by: null, note: null });
+		// A kept suspension goes with the person's account, and with the group.
+		await suspendMember(db, 'g1', admin, 'di', '', 90);
+		await leaveGroup(db, 'di', 'g1');
+		await db.batch(deletePersonStatements(db, 'cy'));
+		expect(await one(db, "SELECT suspended_by AS by FROM kept_suspensions WHERE user_id = 'di'")).toEqual({ by: null });
+		await db.batch(deletePersonStatements(db, 'di'));
+		expect(await all(db, 'SELECT * FROM kept_suspensions')).toEqual([]);
+		await suspendMember(db, 'g1', owner, 'bo', '', 95);
+		await leaveGroup(db, 'bo', 'g1');
+		await db.batch(deleteGroupStatements(db, 'g1'));
+		expect(await all(db, 'SELECT * FROM kept_suspensions')).toEqual([]);
 	});
 
 	it('forgets who suspended someone when that person deletes their account', async () => {

@@ -46,16 +46,15 @@ export type CatalogGame = {
 	minPlaytime: number | null;
 	maxPlaytime: number | null;
 	weight: number | null;
-	usersRated: number | null;
 	mechanics: string[];
 	categories: string[];
 	isExpansion: boolean;
 	isManual: boolean;
 	/** True for hand-entered games and for BGG stubs still waiting for details. */
 	incomplete: boolean;
-	/** The last night this group logged a play of it (YYYY-MM-DD), or null. Only in a group's catalog. */
+	/** The last night this group logged a play of it (YYYY-MM-DD), or null. Added in the browser from the group's marks (D90). */
 	lastPlayed?: string | null;
-	/** Members of this group who have it as a favourite (D63). Only in a group's catalog. */
+	/** Members of this group who have it as a favourite (D63). Added in the browser from the group's marks (D90). */
 	favouredBy?: string[];
 	/**
 	 * For an expansion, the games in this catalog it expands, from BGG's links, so its player count can
@@ -81,3 +80,10 @@ export type CatalogPayload = {
 	members: CatalogMember[];
 	games: CatalogGame[];
 };
+
+/**
+ * When each game on a group's shelf was last played there (YYYY-MM-DD) and which members have it as a
+ * favourite, by game id: `/api/g/<id>/marks`, apart from the catalog so a play or a heart doesn't make
+ * every member download the catalog again (D90). `fetchCatalog` adds them to the catalog's games.
+ */
+export type CatalogMarks = { played: Record<number, string>; favourites: Record<number, string[]> };

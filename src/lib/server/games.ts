@@ -22,32 +22,35 @@ ON CONFLICT(bgg_id) DO UPDATE SET
 	is_expansion = excluded.is_expansion, fetched_at = excluded.fetched_at,
 	source = 'bgg', is_manual = 0, edited_by = NULL, edited_at = NULL`; // BGG data has no editor
 
+/** What a BGG thing stores in its `games` row, column by column, in UPSERT_THING's order (fetched_at aside). */
+export function thingRow(t: BggThing) {
+	return {
+		name: t.name,
+		search_text: buildSearchText(t.name, t.alternateNames),
+		year: t.year,
+		description: t.description,
+		image_url: t.imageUrl,
+		thumb_url: t.thumbUrl,
+		min_players: t.minPlayers,
+		max_players: t.maxPlayers,
+		best_mask: t.bestMask,
+		rec_mask: t.recMask,
+		poll_source: t.pollSource,
+		min_playtime: t.minPlaytime,
+		max_playtime: t.maxPlaytime,
+		weight: t.weight,
+		users_rated: t.usersRated,
+		mechanics: JSON.stringify(t.mechanics),
+		categories: JSON.stringify(t.categories),
+		base_bgg_ids: JSON.stringify(t.baseBggIds),
+		is_expansion: t.type === 'boardgameexpansion' ? 1 : 0
+	};
+}
+
+export type ThingRow = ReturnType<typeof thingRow>;
+
 export function upsertThingStatement(db: DB, t: BggThing, now: number): D1PreparedStatement {
-	return stmt(
-		db,
-		UPSERT_THING,
-		t.bggId,
-		t.name,
-		buildSearchText(t.name, t.alternateNames),
-		t.year,
-		t.description,
-		t.imageUrl,
-		t.thumbUrl,
-		t.minPlayers,
-		t.maxPlayers,
-		t.bestMask,
-		t.recMask,
-		t.pollSource,
-		t.minPlaytime,
-		t.maxPlaytime,
-		t.weight,
-		t.usersRated,
-		JSON.stringify(t.mechanics),
-		JSON.stringify(t.categories),
-		JSON.stringify(t.baseBggIds),
-		t.type === 'boardgameexpansion' ? 1 : 0,
-		now
-	);
+	return stmt(db, UPSERT_THING, t.bggId, ...Object.values(thingRow(t)), now);
 }
 
 /** A placeholder row for a BGG game whose details haven't been fetched (fetched_at NULL). */
@@ -323,6 +326,9 @@ function optionalInt(raw: FormDataEntryValue | null, min: number, max: number): 
 	return n >= min && n <= max ? n : 'bad';
 }
 
+/** The longest picture address a typed-in game or a group's picture may have, as long as a link's. */
+const MAX_IMAGE_URL = 2000;
+
 export function parseManualGame(form: FormData): ManualParse {
 	const name = String(form.get('name') ?? '').replace(/\s+/g, ' ').trim();
 	if (!name || name.length > 120 || /\p{C}/u.test(name)) return { ok: false, error: 'Give the game a name, up to 120 characters.' };
@@ -345,6 +351,8 @@ export function parseManualGame(form: FormData): ManualParse {
 		} catch {
 			return { ok: false, error: 'The image address must start with https://.' };
 		}
+		// Every member's shelf carries it, twice (picture and thumbnail): capped like a link (D90).
+		if (imageUrl.length > MAX_IMAGE_URL) return { ok: false, error: 'That image address is too long.' };
 	}
 	return {
 		ok: true,

@@ -4,6 +4,7 @@
 	long shelves at the table.
 -->
 <script lang="ts">
+	import { andList } from '#lib/words.ts';
 	import { boxColor, playerColor } from '#lib/catalog/colors.ts';
 	import { BUCKET_LABELS, formatPlaytime, weightBucket } from '#lib/catalog/buckets.ts';
 	import { formatPlayersShort } from '#lib/catalog/players.ts';
@@ -50,7 +51,7 @@
 	);
 	const ownerLabel = $derived(`Owned by ${owners.map((o) => o.name).join(', ')}`);
 	// "Ada would like to play this soon": the flag shows the names, two at most and then "+1".
-	const soonSaid = $derived(soon.length ? `${soon.length === 1 ? soon[0] : `${soon.slice(0, -1).join(', ')} and ${soon[soon.length - 1]}`} would like to play this soon` : '');
+	const soonSaid = $derived(soon.length ? `${andList(soon)} would like to play this soon` : '');
 	const soonShort = $derived(soon.length > 2 ? `${soon.slice(0, 2).join(', ')} +${soon.length - 2}` : soon.join(', '));
 </script>
 

@@ -48,6 +48,9 @@ describe('guests', () => {
 	it('tidies spaces and caps the length', () => {
 		expect(cleanGuestName('  Sam   Lee ')).toBe('Sam Lee');
 		expect(cleanGuestName('   ')).toBeNull();
+		// Direction marks and control characters could make one name read as another (D90).
+		expect(cleanGuestName('Sam\u202Eeel')).toBe('Sameel');
+		expect(cleanGuestName('\u2066\u0007')).toBeNull();
 		expect(cleanGuestName('x'.repeat(50))).toHaveLength(MAX_GUEST_NAME);
 	});
 	it('skips duplicates ignoring case, and stops at the cap', () => {

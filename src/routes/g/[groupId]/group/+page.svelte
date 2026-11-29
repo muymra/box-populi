@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { typedNameMatches } from '#lib/words.ts';
 	import { profileHref } from '#lib/profiles.svelte.ts';
 	import { MAX_SUSPENDED_NOTE } from '#lib/standing.ts';
 	import { announce } from '#lib/announce.svelte.ts';
@@ -97,7 +98,6 @@
 	let deleteTyped = $state('');
 	let hydrated = $state(false);
 	onMount(() => (hydrated = true));
-	const sameName = (typed: string, name: string) => typed.replace(/\s+/g, ' ').trim().toLocaleLowerCase() === name.toLocaleLowerCase();
 </script>
 
 <svelte:head><title>Members and settings · {data.group.name}</title></svelte:head>
@@ -308,7 +308,7 @@
 											<span>Type <strong>{m.name}</strong> to confirm</span>
 											<input class="field" name="confirmName" required autocomplete="off" bind:value={ownerTyped} />
 										</label>
-										<button class="btn small" disabled={ownerTyped.replace(/\s+/g, ' ').trim().toLocaleLowerCase() !== m.name.toLocaleLowerCase()}>Make {m.name} the owner</button>
+										<button class="btn small" disabled={!typedNameMatches(ownerTyped, m.name)}>Make {m.name} the owner</button>
 										<button type="button" class="link-button" onclick={() => (confirmFor = null)}>Cancel</button>
 									</form>
 								{:else if mine === 'code'}
@@ -599,7 +599,7 @@
 				</label>
 				{#if form?.deleteError}<p class="banner error" role="alert">{form.deleteError}</p>{/if}
 				<div class="cbtns">
-					<button class="btn small danger" disabled={hydrated && !sameName(deleteTyped, data.group.name)}>Delete {data.group.name} for good</button>
+					<button class="btn small danger" disabled={hydrated && !typedNameMatches(deleteTyped, data.group.name)}>Delete {data.group.name} for good</button>
 					<button type="button" class="btn small" onclick={() => ((deleteOpen = false), (deleteTyped = ''))}>Cancel</button>
 				</div>
 			</form>

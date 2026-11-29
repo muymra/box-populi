@@ -1,8 +1,8 @@
 // The front door's PINs (DECISIONS D47): six digits a person picks when they join or create a group,
 // so they can get back in on any device through the group's link. Wrong tries are limited per
 // address, per person and across the instance; a right one gives the tries back.
-import { all, mapRead, one, readAll, rowsOf, run, type DB, type Read } from './db.ts';
-import { pinHash, randomToken, type Person } from './identity.ts';
+import { all, mapRead, one, readAll, rowsOf, stmt, type DB, type Read } from './db.ts';
+import { pinHash, randomToken, sha256Hex, type Person } from './identity.ts';
 import { giveBack, groupSubject, ipSubject, LIMITS, take } from './ratelimit.ts';
 
 export { PIN_LENGTH } from '../pin.ts';
@@ -14,9 +14,44 @@ export function cleanPin(raw: unknown): string | null {
 	return /^\d{6}$/.test(pin) ? pin : null;
 }
 
-export async function setPin(db: DB, userId: string, pin: string, now: number): Promise<void> {
+/**
+ * PINs anyone would try first at a front door (D90): one digit six times, a run up or down, two or
+ * three digits repeated, and a few patterns people pick. Refused when a PIN is chosen; one already
+ * set keeps working.
+ */
+export function guessablePin(pin: string): boolean {
+	if (/^(\d)\1{5}$/.test(pin) || /^(\d\d)\1\1$/.test(pin) || /^(\d{3})\1$/.test(pin)) return true;
+	if ('0123456789012345'.includes(pin) || '9876543210987654'.includes(pin)) return true;
+	return COMMON_PINS.has(pin);
+}
+
+const COMMON_PINS = new Set(['112233', '123321', '111222', '102030', '159753', '147258', '147369', '789456', '852456', '101010']);
+
+/** A PIN someone is choosing: six digits that aren't one of the first guesses, or the reason it isn't. */
+export function choosePin(raw: unknown): { ok: true; pin: string } | { ok: false; error: string } {
+	const pin = cleanPin(raw);
+	if (!pin) return { ok: false, error: 'Pick a PIN of six digits. With it you can get back in on any device.' };
+	if (guessablePin(pin)) return { ok: false, error: 'That PIN is one people try first. Pick six digits that aren’t a pattern.' };
+	return { ok: true, pin };
+}
+
+/**
+ * Sets the person's PIN. Changing one that was set signs out every other device (D90), so someone
+ * who learned the old PIN and signed in with it is out too; setting the first keeps them. `keepToken`
+ * is this device's session. Returns how many devices were signed out.
+ */
+export async function setPin(db: DB, userId: string, pin: string, now: number, keepToken: string | null = null): Promise<number> {
 	const salt = randomToken();
-	await run(db, 'UPDATE users SET pin_hash = ?1, pin_salt = ?2, pin_set_at = ?3 WHERE id = ?4', await pinHash(pin, salt), salt, now, userId);
+	const [ended] = await db.batch([
+		stmt(
+			db,
+			'DELETE FROM sessions WHERE user_id = ?1 AND id IS NOT ?2 AND EXISTS (SELECT 1 FROM users WHERE id = ?1 AND pin_hash IS NOT NULL)',
+			userId,
+			keepToken ? await sha256Hex(keepToken) : null
+		),
+		stmt(db, 'UPDATE users SET pin_hash = ?1, pin_salt = ?2, pin_set_at = ?3 WHERE id = ?4', await pinHash(pin, salt), salt, now, userId)
+	]);
+	return ended?.meta.changes ?? 0;
 }
 
 export async function pinSetAt(db: DB, userId: string): Promise<number | null> {

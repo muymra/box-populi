@@ -5,6 +5,7 @@
 // named (TECH.md "Access and terms").
 import { formatPlayerRange } from './players.ts';
 import type { CatalogCopy, CatalogGame } from './types.ts';
+import { andList } from '#lib/words.ts';
 
 /** The expansions that count, by the id of the base game they widen. */
 export type OnHand = ReadonlyMap<number, readonly CatalogGame[]>;
@@ -142,7 +143,7 @@ export function playerExtensions(
 		const range = widenedText(base, e);
 		if (!range) return [];
 		const whose = e.owners.map((o) => (o.id === me ? 'yours' : `${o.name}’s`));
-		const owners = whose.length > 1 ? `${whose.slice(0, -1).join(', ')} and ${whose.at(-1)}` : (whose[0] ?? '');
+		const owners = andList(whose);
 		return [{ id: e.id, range, name: extensionName(base.name, e.name), owners }];
 	});
 }
@@ -161,10 +162,11 @@ export function expansionRanges(expansions: ReadonlyArray<Pick<CatalogGame, 'min
 	return [...new Set(expansions.map((e) => formatPlayerRange(e.minPlayers, e.maxPlayers)).filter(Boolean))].join(', ');
 }
 
-/** "the 5-6 Player Extension", or "the 5-6 Player Extension and Seafarers", as a sentence names them after "With". */
-export function extensionNames(baseName: string, expansions: ReadonlyArray<{ name: string }>): string {
-	const names = expansions.map((e) => extensionName(baseName, e.name));
-	return names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : (names[0] ?? '');
+/** Whose copy it is, by name: "Ada’s", "Ada’s or Dewi’s", "Ada’s, Dewi’s or 2 others". */
+export function ownersText(names: readonly string[]): string {
+	const whose = names.map((n) => `${n}’s`);
+	if (whose.length <= 2) return whose.join(' or ');
+	return `${whose.slice(0, 2).join(', ')} or ${whose.length - 2} ${whose.length === 3 ? 'other' : 'others'}`;
 }
 
 /** "5–6 with the 5-6 Player Extension", one per expansion, each with BGG's count for it; `whose` adds " (Bram’s)". */
@@ -189,7 +191,7 @@ export function addedCounts(
 	if (own.length) {
 		const most = own[0].maxPlayers!;
 		const owners = [...new Set(own.filter((e) => e.maxPlayers === most).map((e) => `${nameOf(e.countBy!)}’s`))];
-		const who = owners.length > 1 ? `${owners.slice(0, -1).join(', ')} and ${owners.at(-1)}` : owners[0];
+		const who = andList(owners);
 		const line = `Up to ${most} with ${who} expansions (${owners.length > 1 ? 'their' : who} count)`;
 		return { text: String(most), title: line, line };
 	}

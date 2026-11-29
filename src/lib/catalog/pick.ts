@@ -88,7 +88,6 @@ export function fillersToSuggest(
  * how many marked it Play soon.
  */
 export type Interest = { favourites: ReadonlyMap<number, number>; playSoon: ReadonlyMap<number, number> };
-export const NO_INTEREST: Interest = { favourites: new Map(), playSoon: new Map() };
 
 /** Interest never makes a game more than this many times likelier, so one loved game can't take every pull. */
 export const INTEREST_CAP = 4;

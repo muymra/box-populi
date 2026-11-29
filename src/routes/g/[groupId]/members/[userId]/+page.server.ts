@@ -3,8 +3,9 @@ import { requireRead, requireRole } from '#lib/server/authz.ts';
 import { membersRead } from '#lib/server/catalog.ts';
 import { readAll } from '#lib/server/db.ts';
 import { getDb } from '#lib/server/platform.ts';
+import { positiveId } from '#lib/numbers.ts';
 import { cachedOutcomesRead, cachedStandingsRead, outcomesFor, playsRead, playRulesRead, standingsFor } from '#lib/server/plays.ts';
-import { assembleNightsBeen, assemblePlaySoon, assembleProfileGames, assembleWants, profileReads, setOwnMark, type ProfileGame } from '#lib/server/profile.ts';
+import { assembleNightsBeen, assemblePlaySoon, assembleProfileGames, assembleWants, profileReads, setOwnMark, viewerPlayed, type ProfileGame } from '#lib/server/profile.ts';
 import type { CubeGame } from '#lib/catalog/types.ts';
 import { standingsFromCounts } from '#lib/plays.ts';
 import { byMonth, coPlayers, headToHead, record, winRateBySize } from '#lib/profile.ts';
@@ -45,12 +46,13 @@ export const load: PageServerLoad = async (event) => {
 	// Their play history, kept until plays change (D82).
 	const history = await outcomesFor(db, r.plays);
 	const rank = table.findIndex((s) => s.userId === userId);
-	const games = assembleProfileGames(r.gameRows, r.copyRows, r.corrections);
+	const viewer = viewerPlayed(r.viewerPlays);
+	const games = assembleProfileGames(r.gameRows, r.copyRows, r.corrections, viewer.games);
 	const own = games.filter((g) => g.subjectOwns);
 	const hearts = games.filter((g) => g.subjectLoves);
 	const playedAt = (plays: typeof history) => new Set(plays.flatMap((p) => (p.nightId ? [p.nightId] : [])));
 	const subjectPlayed = playedAt(history);
-	const nights = assembleNightsBeen(r.nightRows, r.membership.joined_at, subjectPlayed, together ? new Set(r.viewerPlayNights.map((n) => n.night_id)) : subjectPlayed);
+	const nights = assembleNightsBeen(r.nightRows, r.membership.joined_at, subjectPlayed, together ? viewer.nights : subjectPlayed);
 	const went = nights.filter((n) => n.subjectWent);
 	const { plays, wins } = record(history, userId, r.rules);
 	const ownBase = own.filter((g) => !g.isExpansion);
@@ -121,11 +123,10 @@ export const actions: Actions = {
 	mark: async (event) => {
 		const db = getDb();
 		const { groupId, userId } = event.params;
-		await requireRole(event, db, groupId, 'member');
+		const { actor } = await requireRole(event, db, groupId, 'member');
 		const form = await event.request.formData();
-		const gameId = Number(form.get('gameId'));
-		if (!Number.isSafeInteger(gameId) || gameId <= 0) error(400, 'Bad game id');
-		const result = await setOwnMark(db, groupId, event.locals.user!.id, userId, { kind: form.get('kind'), gameId, on: form.get('on') === '1' }, Date.now(), event.locals.config.playSoon);
+		const gameId = positiveId(form.get('gameId')) ?? error(400, 'Bad game id');
+		const result = await setOwnMark(db, groupId, actor.id, userId, { kind: form.get('kind'), gameId, on: form.get('on') === '1' }, Date.now(), event.locals.config.playSoon);
 		if (!result.ok) {
 			if (result.status === 403) error(403, result.error);
 			return fail(result.status, { markError: result.error, markGameId: gameId });

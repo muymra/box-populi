@@ -205,6 +205,8 @@ describe('manual games', () => {
 		expect(parseManualGame(form({ name: 'X', minPlaytime: 'soon' })).ok).toBe(false);
 		expect(parseManualGame(form({ name: 'X', imageUrl: 'http://example.org/a.jpg' })).ok).toBe(false);
 		expect(parseManualGame(form({ name: 'X', imageUrl: 'javascript:alert(1)' })).ok).toBe(false);
+		expect(parseManualGame(form({ name: 'X', imageUrl: `https://example.org/${'a'.repeat(2000)}.jpg` })).ok).toBe(false); // D90
+		expect(parseManualGame(form({ name: 'X', imageUrl: 'https://example.org/a.jpg' })).ok).toBe(true);
 		const ok = parseManualGame(form({ name: '  Grandma’s   Card Game ', minPlayers: '2', maxPlayers: '6', maxPlaytime: '30' }));
 		expect(ok).toEqual({ ok: true, value: { name: 'Grandma’s Card Game', minPlayers: 2, maxPlayers: 6, minPlaytime: null, maxPlaytime: 30, imageUrl: null } });
 	});

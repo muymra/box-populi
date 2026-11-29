@@ -3,7 +3,7 @@ import type { RequestEvent } from '@sveltejs/kit';
 import { createTestDb } from './testing/d1.ts';
 import { one, run } from './db.ts';
 import { readGroup, requireActiveMember, requireRead, requireRole } from './authz.ts';
-import { refuseInactive } from './bgg/http.ts';
+import { refuseInactive } from './http.ts';
 
 let db: ReturnType<typeof createTestDb>;
 
@@ -54,6 +54,16 @@ describe('requireActiveMember', () => {
 		expect(await refused?.json()).toEqual({ error: 'This group is suspended by the host' });
 		expect((await refuseInactive(as('bo'), db, 42))?.status).toBe(403);
 	});
+
+	it('with `full`, refuses someone waiting to be let in, who may still fill their own shelf (D79)', async () => {
+		await run(db, `INSERT INTO memberships (group_id, user_id, role, joined_at, last_seen_at, waiting_since) VALUES ('open', 'cy', 'member', 0, 0, 0)`);
+		expect(await status(requireActiveMember(as('cy'), db, 'open'))).toBe('ok');
+		expect(await status(requireActiveMember(as('cy'), db, null))).toBe('ok');
+		expect(await status(requireActiveMember(as('cy'), db, 'open', { full: true }))).toBe(403);
+		expect(await status(requireActiveMember(as('cy'), db, null, { full: true }))).toBe(403);
+		expect(await status(requireActiveMember(as('ada'), db, null, { full: true }))).toBe('ok');
+		expect((await refuseInactive(as('cy'), db, 'open', { full: true }))?.status).toBe(403);
+	});
 });
 
 describe('readGroup (D59)', () => {
@@ -75,6 +85,7 @@ describe('readGroup (D59)', () => {
 			filler: { maxMinutes: 30, maxWeight: 2 },
 			staleDays: 90,
 			catalogVersion: 0,
+			marksVersion: 1, // Ada joining moved it (migration 0032)
 			chatUrl: 'https://chat.whatsapp.com/K7M4P',
 			joinedAt: 0,
 			probation: false,

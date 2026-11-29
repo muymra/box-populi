@@ -266,10 +266,6 @@ function sortValue(g: CatalogGame, sort: SortKey): number | null {
 	}
 }
 
-export function compareGames(a: CatalogGame, b: CatalogGame, sort: SortKey): number {
-	return nullsLast(sortValue(a, sort), sortValue(b, sort)) || collator.compare(a.name, b.name);
-}
-
 /**
  * The games in the shelf's order. Each game's sort value is worked out once and titles are compared
  * only to break ties, so the shelf can sort once per catalog and sort order (not on every keystroke)

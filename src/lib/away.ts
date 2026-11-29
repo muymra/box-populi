@@ -2,6 +2,7 @@
 // the latest of a visit, a play they were in, a night they came to or said they'd go to, joining, and
 // being marked as around; a member is away once that's further back than the group's months. Pure, so
 // the server, the pages and the tests share it.
+import { andList } from './words.ts';
 
 /** A month here is 30 days, so "6 months" is 180 days whatever the calendar says. */
 export const AWAY_MONTH_MS = 30 * 86_400_000;
@@ -21,11 +22,6 @@ export function isAway(activeAt: number, months: number | null, now: number): bo
 	return before != null && activeAt < before;
 }
 
-/** Members with those who've been away last, otherwise in the order given, for the pickers. */
-export function awayLast<T extends { away?: boolean }>(members: readonly T[]): T[] {
-	return [...members.filter((m) => !m.away), ...members.filter((m) => m.away)];
-}
-
 /** "Last here in April", or "Last here in April 2025" for another year. */
 export function lastHere(at: number, now: number): string {
 	const then = new Date(at);
@@ -37,5 +33,5 @@ export function lastHere(at: number, now: number): string {
 export function namesOf(names: readonly string[], most = 3): string {
 	if (names.length <= 1) return names[0] ?? '';
 	if (names.length > most) return `${names.slice(0, most - 1).join(', ')} and ${names.length - most + 1} more`;
-	return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+	return andList(names);
 }

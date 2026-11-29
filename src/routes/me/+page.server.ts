@@ -15,7 +15,8 @@ import {
 import { clearSessionCookie, SECRET_PAGE_HEADERS, setNewLinkCookie, takeNewLink } from '#lib/server/cookies.ts';
 import { myLoansReads, returnCopy } from '#lib/server/lending.ts';
 import { readAll } from '#lib/server/db.ts';
-import { cleanPin, pinSetAtRead, setPin } from '#lib/server/pins.ts';
+import { choosePin, pinSetAtRead, setPin } from '#lib/server/pins.ts';
+import { positiveId } from '#lib/numbers.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async (event) => {
@@ -41,8 +42,8 @@ export const load: PageServerLoad = async (event) => {
 export const actions: Actions = {
 	returned: async (event) => {
 		const user = requireUser(event);
-		const gameId = Number((await event.request.formData()).get('gameId'));
-		if (Number.isInteger(gameId) && gameId > 0) await returnCopy(getDb(), user.id, gameId);
+		const gameId = positiveId((await event.request.formData()).get('gameId'));
+		if (gameId != null) await returnCopy(getDb(), user.id, gameId);
 		return { returned: true };
 	},
 
@@ -56,12 +57,13 @@ export const actions: Actions = {
 	},
 
 	// Setting or changing the PIN needs only this signed-in device, the way making a new sign-in link does (D47).
+	// A change signs out the other devices (D90).
 	setPin: async (event) => {
 		const user = requireUser(event);
-		const pin = cleanPin((await event.request.formData()).get('pin'));
-		if (!pin) return fail(400, { pinError: 'A PIN is six digits.' });
-		await setPin(getDb(), user.id, pin, Date.now());
-		return { pinSaved: true };
+		const chosen = choosePin((await event.request.formData()).get('pin'));
+		if (!chosen.ok) return fail(400, { pinError: chosen.error });
+		const signedOut = await setPin(getDb(), user.id, chosen.pin, Date.now(), event.cookies.get(SESSION_COOKIE) ?? null);
+		return { pinSaved: true, signedOut };
 	},
 
 	newLink: async (event) => {

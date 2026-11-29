@@ -4,7 +4,7 @@ import { cleanDisplayName, newPersonStatements } from '#lib/server/identity.ts';
 import { cleanGroupName, createGroup, ownedGroupCount } from '#lib/server/groups.ts';
 import { giveBack, ipSubject, LIMITS, take } from '#lib/server/ratelimit.ts';
 import { setSessionCookie } from '#lib/server/cookies.ts';
-import { cleanPin } from '#lib/server/pins.ts';
+import { choosePin } from '#lib/server/pins.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = ({ locals }) => ({
@@ -43,12 +43,12 @@ export const actions: Actions = {
 				await giveBack(db, tried.taken);
 				return fail(400, { ...values, error: 'Add your name as the group will see it, up to 40 characters.' });
 			}
-			const pin = cleanPin(form.get('pin'));
-			if (!pin) {
+			const chosen = choosePin(form.get('pin'));
+			if (!chosen.ok) {
 				await giveBack(db, tried.taken);
-				return fail(400, { ...values, error: 'Pick a PIN of six digits. With it you can get back in on any device.' });
+				return fail(400, { ...values, error: chosen.error });
 			}
-			newPerson = await newPersonStatements(db, displayName, now, locals.config.sessionDays, pin);
+			newPerson = await newPersonStatements(db, displayName, now, locals.config.sessionDays, chosen.pin);
 			userId = newPerson.person.id;
 		}
 

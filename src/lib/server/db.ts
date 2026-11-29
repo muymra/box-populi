@@ -84,6 +84,7 @@ export function deleteGroupStatements(db: DB, groupId: string): D1PreparedStatem
 		stmt(db, 'DELETE FROM sign_in_codes WHERE group_id = ?1', groupId),
 		stmt(db, 'DELETE FROM hidden_copies WHERE group_id = ?1', groupId),
 		stmt(db, 'DELETE FROM memberships WHERE group_id = ?1', groupId),
+		stmt(db, 'DELETE FROM kept_suspensions WHERE group_id = ?1', groupId),
 		stmt(db, 'DELETE FROM plays_cache WHERE group_id = ?1', groupId),
 		stmt(db, 'DELETE FROM catalog_cache WHERE group_id = ?1', groupId),
 		stmt(db, 'DELETE FROM groups WHERE id = ?1', groupId)
@@ -112,6 +113,8 @@ export function deletePersonStatements(db: DB, userId: string): D1PreparedStatem
 		stmt(db, 'UPDATE sign_in_codes SET created_by = NULL WHERE created_by = ?1', userId),
 		stmt(db, 'UPDATE groups SET archived_by = NULL WHERE archived_by = ?1', userId),
 		stmt(db, 'UPDATE memberships SET suspended_by = NULL WHERE suspended_by = ?1', userId),
+		stmt(db, 'UPDATE kept_suspensions SET suspended_by = NULL WHERE suspended_by = ?1', userId),
+		stmt(db, 'DELETE FROM kept_suspensions WHERE user_id = ?1', userId),
 		stmt(db, 'DELETE FROM hidden_copies WHERE user_id = ?1', userId),
 		stmt(db, 'DELETE FROM memberships WHERE user_id = ?1', userId),
 		stmt(db, 'DELETE FROM copies WHERE user_id = ?1', userId),

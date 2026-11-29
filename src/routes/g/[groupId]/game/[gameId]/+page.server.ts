@@ -1,4 +1,4 @@
-import { error, fail, redirect } from '@sveltejs/kit';
+import { error, fail, redirect, type RequestEvent } from '@sveltejs/kit';
 import { nightListRead } from '#lib/server/nights.ts';
 import { requireRead, requireRole } from '#lib/server/authz.ts';
 import { addCopy, expansionOwnersRead, gameUsableInGroup, gameVisibleInGroup, MAX_PLAYERS_WITH, removeCopy, setPlayersWith } from '#lib/server/games.ts';
@@ -16,6 +16,7 @@ import { isWin } from '#lib/plays.ts';
 import { playerExtensions } from '#lib/catalog/extensions.ts';
 import { jsonArray, known, readAll, rowOf, rowsOf } from '#lib/server/db.ts';
 import { getDb } from '#lib/server/platform.ts';
+import { positiveId } from '#lib/numbers.ts';
 import type { PollSource } from '#lib/catalog/types.ts';
 import type { Actions, PageServerLoad } from './$types';
 import { onShelf } from '#lib/server/shelf.ts';
@@ -53,8 +54,7 @@ export const load: PageServerLoad = async (event) => {
 	const { groupId } = event.params;
 	const access = await requireRead(event, db, groupId);
 
-	const gameId = Number(event.params.gameId);
-	if (!Number.isInteger(gameId) || gameId <= 0) error(404, 'Game not found');
+	const gameId = gameIdParam(event.params.gameId);
 
 	const me = event.locals.user;
 	// Everything this page shows, in one round trip after the access check (D59). Only games this
@@ -305,47 +305,43 @@ function ownerCounts(owners: Array<{ user_id: string; name: string; max_players_
 		.map((o) => (o.user_id === me ? { id: o.user_id, most: o.max_players_with!, who: 'your', mine: true } : { id: o.user_id, most: o.max_players_with!, who: `${o.name}’s`, mine: false }));
 }
 
-function gameIdParam(raw: string): number {
-	const id = Number(raw);
-	if (!Number.isInteger(id) || id <= 0) error(404, 'Game not found');
-	return id;
+const gameIdParam = (raw: string): number => positiveId(raw) ?? error(404, 'Game not found');
+
+/** An action's start: the database, `requireRole(member)` on the group, and the page's game. */
+async function asMember(event: RequestEvent<{ groupId: string; gameId: string }>, opts: { ownShelf?: boolean } = {}) {
+	const db = getDb();
+	const { groupId } = event.params;
+	const { actor } = await requireRole(event, db, groupId, 'member', opts);
+	return { db, groupId, actor, me: actor.id, gameId: gameIdParam(event.params.gameId) };
 }
 
 export const actions: Actions = {
 	add: async (event) => {
-		const db = getDb();
-		await requireRole(event, db, event.params.groupId, 'member', { ownShelf: true });
-		const gameId = gameIdParam(event.params.gameId);
-		const userId = event.locals.user!.id;
-		if (!(await gameUsableInGroup(db, event.params.groupId, userId, gameId)) || !(await addCopy(db, userId, gameId, Date.now()))) {
+		const { db, groupId, me, gameId } = await asMember(event, { ownShelf: true });
+		if (!(await gameUsableInGroup(db, groupId, me, gameId)) || !(await addCopy(db, me, gameId, Date.now()))) {
 			error(404, 'Game not found');
 		}
 		return { copyAdded: true };
 	},
 
 	remove: async (event) => {
-		const db = getDb();
-		await requireRole(event, db, event.params.groupId, 'member', { ownShelf: true });
-		await removeCopy(db, event.locals.user!.id, gameIdParam(event.params.gameId));
+		const { db, groupId, me, gameId } = await asMember(event, { ownShelf: true });
+		await removeCopy(db, me, gameId);
 		// If nobody else in the group owns it, the game page would now 404, so go back to the catalog.
-		redirect(303, `/g/${event.params.groupId}`);
+		redirect(303, `/g/${groupId}`);
 	},
 
 	hideHere: async (event) => {
-		const db = getDb();
-		const { groupId } = event.params;
-		await requireRole(event, db, groupId, 'member', { ownShelf: true });
+		const { db, groupId, me, gameId } = await asMember(event, { ownShelf: true });
 		const hidden = (await event.request.formData()).get('hidden') === '1';
-		if (!(await setCopyHidden(db, groupId, event.locals.user!.id, gameIdParam(event.params.gameId), hidden, Date.now()))) error(404, 'Game not found');
+		if (!(await setCopyHidden(db, groupId, me, gameId, hidden, Date.now()))) error(404, 'Game not found');
 		return { hiddenChanged: true };
 	},
 
 	lend: async (event) => {
-		const db = getDb();
-		const { groupId } = event.params;
-		await requireRole(event, db, groupId, 'member');
+		const { db, groupId, me, gameId } = await asMember(event);
 		const form = await event.request.formData();
-		const result = await lendCopy(db, groupId, event.locals.user!.id, gameIdParam(event.params.gameId), {
+		const result = await lendCopy(db, groupId, me, gameId, {
 			toUserId: String(form.get('toUser') ?? '') || null,
 			toText: form.get('toText')
 		});
@@ -353,71 +349,56 @@ export const actions: Actions = {
 	},
 
 	playersWith: async (event) => {
-		const db = getDb();
-		await requireRole(event, db, event.params.groupId, 'member', { ownShelf: true });
-		const result = await setPlayersWith(db, event.locals.user!.id, gameIdParam(event.params.gameId), (await event.request.formData()).get('maxWith'));
+		const { db, me, gameId } = await asMember(event, { ownShelf: true });
+		const result = await setPlayersWith(db, me, gameId, (await event.request.formData()).get('maxWith'));
 		return result.ok ? { playersWithSaved: true } : fail(400, { playersWithError: result.error });
 	},
 
 	returned: async (event) => {
-		const db = getDb();
-		await requireRole(event, db, event.params.groupId, 'member');
-		await returnCopy(db, event.locals.user!.id, gameIdParam(event.params.gameId));
+		const { db, me, gameId } = await asMember(event);
+		await returnCopy(db, me, gameId);
 		return { returned: true };
 	},
 
 	editDetails: async (event) => {
-		const db = getDb();
-		const { groupId } = event.params;
-		const access = await requireRole(event, db, groupId, 'member');
-		const form = await event.request.formData();
-		const result = await editGame(db, groupId, { id: event.locals.user!.id, role: access.role }, gameIdParam(event.params.gameId), form, Date.now());
+		const { db, groupId, actor, gameId } = await asMember(event);
+		const result = await editGame(db, groupId, actor, gameId, await event.request.formData(), Date.now());
 		return result.ok ? { detailsSaved: true } : fail(400, { editError: result.error });
 	},
 
 	want: async (event) => {
-		const db = getDb();
-		const { groupId } = event.params;
-		await requireRole(event, db, groupId, 'member');
-		const gameId = gameIdParam(event.params.gameId);
+		const { db, groupId, me, gameId } = await asMember(event);
 		if ((await event.request.formData()).get('on') === '0') {
-			await removeWish(db, event.locals.user!.id, gameId);
+			await removeWish(db, me, gameId);
 			// Nobody here owns or wants it any more, so this page would now 404: go to the Wanted tab.
 			if (!(await gameVisibleInGroup(db, groupId, gameId))) redirect(303, `/g/${groupId}/wanted`);
 			return { wishChanged: true };
 		}
-		if (!(await addWish(db, groupId, event.locals.user!.id, gameId, Date.now()))) error(404, 'Game not found');
+		if (!(await addWish(db, groupId, me, gameId, Date.now()))) error(404, 'Game not found');
 		return { wishChanged: true };
 	},
 
 	favourite: async (event) => {
-		const db = getDb();
-		const { groupId } = event.params;
-		await requireRole(event, db, groupId, 'member');
+		const { db, groupId, me, gameId } = await asMember(event);
 		const on = (await event.request.formData()).get('on') !== '0';
-		if (!(await setFavourite(db, groupId, event.locals.user!.id, gameIdParam(event.params.gameId), on, Date.now()))) error(404, 'Game not found');
+		if (!(await setFavourite(db, groupId, me, gameId, on, Date.now()))) error(404, 'Game not found');
 		return { favouriteChanged: true };
 	},
 
 	playSoon: async (event) => {
-		const db = getDb();
-		const { groupId } = event.params;
-		await requireRole(event, db, groupId, 'member');
+		const { db, groupId, me, gameId } = await asMember(event);
 		const on = (await event.request.formData()).get('on') !== '0';
-		const result = await setPlaySoon(db, groupId, event.locals.user!.id, gameIdParam(event.params.gameId), on, Date.now(), event.locals.config.playSoon);
+		const result = await setPlaySoon(db, groupId, me, gameId, on, Date.now(), event.locals.config.playSoon);
 		return result.ok ? { playSoonChanged: true } : fail(400, { playSoonError: result.error });
 	},
 
 	addLink: async (event) => {
-		const db = getDb();
-		const { groupId } = event.params;
-		await requireRole(event, db, groupId, 'member');
-		const gameId = gameIdParam(event.params.gameId);
+		const { db, groupId, me, gameId } = await asMember(event);
 		const form = await event.request.formData();
 		const entered = { url: String(form.get('url') ?? ''), title: String(form.get('title') ?? ''), kind: String(form.get('kind') ?? '') };
 		const parsed = parseLink(form);
 		if (!parsed.ok) return fail(400, { linkError: parsed.error, link: entered });
-		const result = await addLink(db, groupId, gameId, event.locals.user!.id, parsed.value, Date.now());
+		const result = await addLink(db, groupId, gameId, me, parsed.value, Date.now());
 		if (!result.ok) {
 			if (result.status === 404) error(404, 'Game not found');
 			return fail(result.status, { linkError: result.error, link: entered });
@@ -426,12 +407,8 @@ export const actions: Actions = {
 	},
 
 	deleteLink: async (event) => {
-		const db = getDb();
-		const { groupId } = event.params;
-		const access = await requireRole(event, db, groupId, 'member');
-		const gameId = gameIdParam(event.params.gameId);
+		const { db, groupId, actor, gameId } = await asMember(event);
 		const linkId = Number((await event.request.formData()).get('id'));
-		const actor = { id: event.locals.user!.id, role: access.role };
 		if (!Number.isInteger(linkId) || !(await deleteLink(db, groupId, gameId, linkId, actor))) {
 			return fail(403, { deleteError: 'That link couldn’t be removed. Reload the page and try again.' });
 		}

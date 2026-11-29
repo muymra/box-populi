@@ -2,7 +2,7 @@
 // new person whose statements are passed in) so these run as one batch.
 import { generateCode, generateLinkKey } from './codes.ts';
 import { bumpCatalogForGroup, shelfSizeSql } from './catalog.ts';
-import { all, one, readAll, rowsOf, stmt, type DB } from './db.ts';
+import { one, readAll, rowsOf, stmt, type DB } from './db.ts';
 
 export function cleanGroupName(raw: unknown): string | null {
 	if (typeof raw !== 'string') return null;
@@ -102,6 +102,22 @@ export async function isMember(db: DB, groupId: string, userId: string): Promise
 	return (await one(db, 'SELECT 1 AS x FROM memberships WHERE group_id = ?1 AND user_id = ?2', groupId, userId)) != null;
 }
 
+/**
+ * Goes before deleting a membership when someone leaves or is removed: a suspension it carries is kept,
+ * so joining the group again with its code brings it back instead of making them a full member (D90).
+ */
+export function keepSuspensionStatement(db: DB, groupId: string, userId: string): D1PreparedStatement {
+	return stmt(
+		db,
+		`INSERT INTO kept_suspensions (group_id, user_id, suspended_at, suspended_by, suspended_note)
+		 SELECT group_id, user_id, suspended_at, suspended_by, suspended_note FROM memberships
+		 WHERE group_id = ?1 AND user_id = ?2 AND suspended_at IS NOT NULL
+		 ON CONFLICT (group_id, user_id) DO UPDATE SET suspended_at = excluded.suspended_at, suspended_by = excluded.suspended_by, suspended_note = excluded.suspended_note`,
+		groupId,
+		userId
+	);
+}
+
 export async function joinGroup(
 	db: DB,
 	opts: { groupId: string; userId: string; now: number; before?: D1PreparedStatement[]; after?: D1PreparedStatement[] }
@@ -109,16 +125,20 @@ export async function joinGroup(
 	await db.batch([
 		...(opts.before ?? []),
 		// In a group with probation on, they wait to be let in (D79); the group's setting is read in the
-		// same statement, so a change between the page and the post can't slip past it.
+		// same statement, so a change between the page and the post can't slip past it. Someone who left
+		// while suspended comes back suspended, as they were (D90).
 		stmt(
 			db,
-			`INSERT INTO memberships (group_id, user_id, role, joined_at, last_seen_at, waiting_since)
-			 SELECT ?1, ?2, 'member', ?3, ?3, CASE WHEN probation = 1 THEN ?3 END FROM groups WHERE id = ?1
+			`INSERT INTO memberships (group_id, user_id, role, joined_at, last_seen_at, waiting_since, suspended_at, suspended_by, suspended_note)
+			 SELECT ?1, ?2, 'member', ?3, ?3, CASE WHEN g.probation = 1 THEN ?3 END, k.suspended_at, k.suspended_by, k.suspended_note
+			 FROM groups g LEFT JOIN kept_suspensions k ON k.group_id = g.id AND k.user_id = ?2
+			 WHERE g.id = ?1
 			 ON CONFLICT DO NOTHING`,
 			opts.groupId,
 			opts.userId,
 			opts.now
 		),
+		stmt(db, 'DELETE FROM kept_suspensions WHERE group_id = ?1 AND user_id = ?2', opts.groupId, opts.userId),
 		...(opts.after ?? []),
 		bumpCatalogForGroup(db, opts.groupId)
 	]);

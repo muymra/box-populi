@@ -6,9 +6,9 @@ import { bumpCatalogForGroup, bumpCatalogForUser } from './catalog.ts';
 import { CODE_ALPHABET, generateCode } from './codes.ts';
 import { all, deletePersonStatements, mapRead, one, readAll, rowsOf, stmt, type DB, type Read } from './db.ts';
 import { sha256Hex, type Person } from './identity.ts';
-import type { Actor, AdminResult } from './group-admin.ts';
+import type { AdminResult } from './group-admin.ts';
 import { memberRole } from './group-admin.ts';
-import { can } from './permissions.ts';
+import { can, type Actor } from './permissions.ts';
 import { refreshAwayStatements } from './away.ts';
 import { giveBack, groupSubject, ipSubject, LIMITS, take } from './ratelimit.ts';
 import type { Role } from '#lib/catalog/types.ts';
@@ -30,18 +30,6 @@ const intoElsewhere: Refusal = {
 	ok: false,
 	error: 'That entry is in another group too, and merging would change what that group sees. Pick an entry that’s only in this group.'
 };
-
-/** How many groups each of these people is in. */
-export async function groupCounts(db: DB, userIds: string[]): Promise<Map<string, number>> {
-	const ids = userIds.slice(0, 90);
-	if (!ids.length) return new Map();
-	const rows = await all<{ user_id: string; n: number }>(
-		db,
-		`SELECT user_id, COUNT(*) AS n FROM memberships WHERE user_id IN (${ids.map((_, i) => `?${i + 1}`).join(', ')}) GROUP BY user_id`,
-		...ids
-	);
-	return new Map(rows.map((r) => [r.user_id, r.n]));
-}
 
 /** For each member of a group: how many groups they're in, whether they've set a PIN, and when they joined. */
 export async function memberReach(db: DB, groupId: string): Promise<Map<string, { groups: number; hasPin: boolean; joinedAt: number }>> {

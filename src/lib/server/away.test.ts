@@ -8,7 +8,7 @@ import { confirmCame } from './nights.ts';
 import { linkGuestPlays } from './guest-plays.ts';
 import { membersRead } from './catalog.ts';
 import { readAll } from './db.ts';
-import { AWAY_MONTH_MS, awayLast, isAway, lastHere, namesOf } from '#lib/away.ts';
+import { AWAY_MONTH_MS, isAway, lastHere, namesOf } from '#lib/away.ts';
 import { queryPlan } from './testing/plan.ts';
 
 const DAY = 86_400_000;
@@ -184,9 +184,6 @@ describe('away members, the shared rules (D86)', () => {
 		expect(isAway(NOW - 179 * DAY, 6, NOW)).toBe(false);
 		expect(isAway(0, null, NOW)).toBe(false);
 		expect(AWAY_MONTH_MS).toBe(30 * DAY);
-	});
-	it('puts away members last, keeping the order otherwise', () => {
-		expect(awayLast([{ id: 'a', away: true }, { id: 'b' }, { id: 'c', away: true }, { id: 'd', away: false }]).map((m) => m.id)).toEqual(['b', 'd', 'a', 'c']);
 	});
 	it('words when someone was last here and lists names', () => {
 		expect(lastHere(Date.parse('2026-04-10T12:00:00Z'), NOW)).toBe('Last here in April');

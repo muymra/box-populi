@@ -1,9 +1,9 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createTestDb } from './testing/d1.ts';
 import { all, one } from './db.ts';
-import { newPersonStatements } from './identity.ts';
+import { createSession, newPersonStatements } from './identity.ts';
 import { createGroup, joinGroup } from './groups.ts';
-import { cleanPin, frontDoorMembers, pinSetAt, setPin, signInWithPin } from './pins.ts';
+import { choosePin, cleanPin, frontDoorMembers, guessablePin, pinSetAt, setPin, signInWithPin } from './pins.ts';
 
 let db: ReturnType<typeof createTestDb>;
 const NOW = 1_800_000_000_000;
@@ -29,6 +29,16 @@ describe('PINs', () => {
 		expect(cleanPin('123456')).toBe('123456');
 		expect(cleanPin(' 123 456 ')).toBe('123456');
 		for (const bad of ['12345', '1234567', 'abcdef', '12345a', '', null, 123456]) expect(cleanPin(bad)).toBeNull();
+	});
+
+	it('can’t be chosen from the first guesses: repeats, runs and common patterns (D90)', () => {
+		for (const guess of ['000000', '777777', '123456', '654321', '345678', '890123', '121212', '123123', '696969', '112233', '159753']) {
+			expect(guessablePin(guess)).toBe(true);
+		}
+		for (const fine of ['482913', '135790', '204816', '918273']) expect(guessablePin(fine)).toBe(false);
+		expect(choosePin('123456')).toMatchObject({ ok: false });
+		expect(choosePin('12 34')).toMatchObject({ ok: false });
+		expect(choosePin(' 482 913 ')).toEqual({ ok: true, pin: '482913' });
 	});
 
 	it('are stored as a salted fingerprint, never the digits', async () => {
@@ -90,5 +100,21 @@ describe('signing in with a PIN', () => {
 		expect((await signInWithPin(db, { groupId, userId: ids[0], pin: '482913', ip, now: NOW + 6 })).ok).toBe(false);
 		expect((await signInWithPin(db, { groupId, userId: ids[0], pin: '135790', ip, now: NOW + 7 })).ok).toBe(true);
 		expect(await pinSetAt(db, ids[0])).toBe(NOW + 5);
+	});
+
+	it('signs out the other devices when a PIN is changed, and none when the first is set (D90)', async () => {
+		const { ids } = await groupWith(['Ada', '482913'], ['Bram', null]);
+		const here = await createSession(db, ids[0], NOW, 400);
+		await createSession(db, ids[0], NOW, 400);
+		await createSession(db, ids[0], NOW, 400);
+		const sessions = async (id: string) => (await all(db, 'SELECT id FROM sessions WHERE user_id = ?1', id)).length;
+		const before = await sessions(ids[0]);
+		expect(await setPin(db, ids[0], '135790', NOW + 5, here)).toBe(before - 1);
+		expect(await sessions(ids[0])).toBe(1);
+		// Bram has no PIN yet: setting his first keeps every device he's signed in on.
+		await createSession(db, ids[1], NOW, 400);
+		const his = await sessions(ids[1]);
+		expect(await setPin(db, ids[1], '204816', NOW + 5)).toBe(0);
+		expect(await sessions(ids[1])).toBe(his);
 	});
 });

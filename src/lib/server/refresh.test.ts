@@ -1,8 +1,12 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createTestDb } from './testing/d1.ts';
-import { all, one, run } from './db.ts';
-import { REFRESH_DAYS, refreshDue, refreshGames, staleGames } from './refresh.ts';
+import { all, one, run, type DB } from './db.ts';
+import { REFRESH_DAYS, refreshDue, refreshGames, WALK, WALK_SQL } from './refresh.ts';
+import { queryPlan } from './testing/plan.ts';
 import type { BggClient, BggThing } from './bgg/types.ts';
+
+/** The group's games that are due now. */
+const staleGames = async (db: DB, groupId: string, now: number) => (await refreshDue(db, groupId, now)).games;
 
 let db: ReturnType<typeof createTestDb>;
 const DAY = 86_400_000;
@@ -108,6 +112,50 @@ describe('refreshing BGG details (D80)', () => {
 		expect(await staleGames(db, 'g1', NOW)).toEqual([]);
 		expect(await all(db, "SELECT game_id FROM copies WHERE user_id = 'ada' ORDER BY game_id")).toHaveLength(6); // members' data untouched
 		expect(await version()).toBe(before + 1);
+	});
+
+	it('moves only the date of a game that came back unchanged, and bumps catalogs only for shown changes (D90)', async () => {
+		const version = async () => (await one<{ v: number }>(db, "SELECT catalog_version AS v FROM groups WHERE id = 'g1'"))!.v;
+		const first = thing(101, { name: 'Old', usersRated: 100 });
+		await refreshGames(db, client([first]).c, [{ id: 1, bggId: 101 }], NOW);
+		const before = await version();
+		// The same details again: the date moves on, nothing else is written and no shelf downloads again.
+		await refreshGames(db, client([first]).c, [{ id: 1, bggId: 101 }], NOW + DAY);
+		expect(await one(db, 'SELECT fetched_at AS f, users_rated AS u FROM games WHERE id = 1')).toEqual({ f: NOW + DAY, u: 100 });
+		expect(await version()).toBe(before);
+		// A count the shelf doesn't show is stored, still without a bump.
+		await refreshGames(db, client([{ ...first, usersRated: 140 }]).c, [{ id: 1, bggId: 101 }], NOW + 2 * DAY);
+		expect(await one(db, 'SELECT fetched_at AS f, users_rated AS u FROM games WHERE id = 1')).toEqual({ f: NOW + 2 * DAY, u: 140 });
+		expect(await version()).toBe(before);
+		// A shown one bumps.
+		await refreshGames(db, client([{ ...first, usersRated: 140, maxPlayers: 5 }]).c, [{ id: 1, bggId: 101 }], NOW + 3 * DAY);
+		expect(await version()).toBe(before + 1);
+	});
+
+	it('walks the oldest games, and gathers the group’s when another group’s older games are in the way (D90)', async () => {
+		// 30 more games on Ada's shelf, older than everything above, so the walk finds 21 straight away.
+		const mine = Array.from({ length: 30 }, (_, i) => `(${300 + i}, ${3000 + i}, 'M${i}', 'm${i}', 0, 'bgg', ${old - 100 * DAY + i})`).join(', ');
+		await run(db, `INSERT INTO games (id, bgg_id, name, search_text, is_manual, source, fetched_at) VALUES ${mine}`);
+		await run(db, `INSERT INTO copies (user_id, game_id, added_at) SELECT 'ada', id, 0 FROM games WHERE id >= 300`);
+		const walked = await all<{ id: number }>(db, WALK_SQL, 'g1', 21, WALK);
+		expect(walked.map((g) => g.id)).toEqual(Array.from({ length: 21 }, (_, i) => 300 + i));
+		expect((await refreshDue(db, 'g1', NOW)).games.map((g) => g.id)).toEqual(walked.slice(0, 20).map((g) => g.id));
+		// Another group's WALK games, older still: the walk finds none of g1's, and the group's are gathered.
+		const theirs = Array.from({ length: WALK }, (_, i) => `(${1000 + i}, ${10000 + i}, 'T${i}', 't${i}', 0, 'bgg', ${old - 500 * DAY + i})`).join(', ');
+		await run(db, `INSERT INTO games (id, bgg_id, name, search_text, is_manual, source, fetched_at) VALUES ${theirs}`);
+		await run(db, `INSERT INTO copies (user_id, game_id, added_at) SELECT 'out', id, 0 FROM games WHERE id >= 1000`);
+		expect(await all(db, WALK_SQL, 'g1', 21, WALK)).toEqual([]);
+		expect((await refreshDue(db, 'g1', NOW)).games.map((g) => g.id)).toEqual(walked.slice(0, 20).map((g) => g.id));
+	});
+
+	it('walks along games_refresh_order instead of reading the games (D90)', async () => {
+		const plan = await queryPlan(db, WALK_SQL, 'g1', 21, WALK);
+		// Along the index, never a scan of the games. (Some SQLite versions sort the at most WALK walked
+		// rows again for the outer ORDER BY; that's cheap.)
+		expect(plan).toContain('SEARCH g USING INDEX games_refresh_order');
+		expect(plan).not.toMatch(/SCAN g$/m);
+		// Each walked game's checks start from the game, never from the group's members.
+		expect(plan).not.toMatch(/memberships_1 \(group_id=\?\)/);
 	});
 
 	it('asks BGG nothing when nothing is stale', async () => {

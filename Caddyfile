@@ -1,4 +1,6 @@
 # Caddy gets and renews the HTTPS certificate for DOMAIN and forwards to the app.
+# `encode` compresses the pages and the shelf's catalog, which the app sends uncompressed when it runs on Node.
 {$DOMAIN} {
+	encode zstd gzip
 	reverse_proxy app:3000
 }

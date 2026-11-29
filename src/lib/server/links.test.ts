@@ -63,6 +63,7 @@ describe('parseLink', () => {
 	it('tidies the optional title', () => {
 		expect(parsed({ url: 'example.com', title: '  Official   rules ' }).title).toBe('Official rules');
 		expect(parsed({ url: 'example.com', title: '   ' }).title).toBeNull();
+		expect(parsed({ url: 'example.com', title: 'Rules\u202E fdp' }).title).toBe('Rules fdp');
 		expect(errorOf({ url: 'example.com', title: 'x'.repeat(101) })).toMatch(/title/);
 	});
 });

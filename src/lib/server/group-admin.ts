@@ -3,9 +3,9 @@
 // and checks it with `can()`; callers have already run `requireRole`.
 import { generateCode, generateLinkKey } from './codes.ts';
 import { bumpCatalogForGroup } from './catalog.ts';
-import { cleanGroupName } from './groups.ts';
-import { all, deleteGroupStatements, mapRead, one, readAll, rowOf, rowsOf, run, stmt, type DB, type Read } from './db.ts';
-import { can, type GroupAction } from './permissions.ts';
+import { cleanGroupName, keepSuspensionStatement } from './groups.ts';
+import { deleteGroupStatements, mapRead, one, readAll, rowOf, rowsOf, run, stmt, type DB, type Read } from './db.ts';
+import { can, type Actor, type GroupAction } from './permissions.ts';
 import type { Role } from '#lib/catalog/types.ts';
 import { isThemeId } from '#lib/themes.ts';
 import { FILLER_MINUTES_RANGE } from '#lib/catalog/pick.ts';
@@ -13,8 +13,8 @@ import { STALE_DAYS_RANGE } from '#lib/catalog/filter.ts';
 import { wholeNumberIn } from '#lib/numbers.ts';
 import { cleanChatUrl } from '#lib/group-chat.ts';
 import { MAX_SUSPENDED_NOTE, standingOf, type Standing } from '#lib/standing.ts';
+import { typedNameMatches } from '#lib/words.ts';
 
-export type Actor = { id: string; role: Role };
 export type AdminResult = { ok: true } | { ok: false; error: string };
 
 const refused: AdminResult = { ok: false, error: 'You can’t do that in this group.' };
@@ -156,6 +156,7 @@ export async function removeMember(db: DB, groupId: string, actor: Actor, target
 	const check = await targeted(db, groupId, actor, targetId, 'remove_member');
 	if (isRefusal(check)) return check;
 	await db.batch([
+		keepSuspensionStatement(db, groupId, targetId),
 		stmt(db, 'DELETE FROM memberships WHERE group_id = ?1 AND user_id = ?2', groupId, targetId),
 		// The kept catalog has their name and games until the next build (D82).
 		stmt(db, 'DELETE FROM catalog_cache WHERE group_id = ?1', groupId),
@@ -172,8 +173,7 @@ export async function transferOwnership(db: DB, groupId: string, actor: Actor, t
 	const check = await targeted(db, groupId, actor, targetId, 'transfer_ownership');
 	if (isRefusal(check)) return check;
 	const target = await one<{ name: string }>(db, 'SELECT name FROM users WHERE id = ?1', targetId);
-	const typed = typeof typedName === 'string' ? typedName.replace(/\s+/g, ' ').trim() : '';
-	if (!target || typed.toLocaleLowerCase() !== target.name.toLocaleLowerCase()) {
+	if (!target || !typedNameMatches(typedName, target.name)) {
 		return { ok: false, error: 'Type their name exactly as it’s shown to make them the owner.' };
 	}
 	// Demote first: the one-owner index is checked statement by statement.
@@ -267,8 +267,7 @@ export async function deleteGroup(db: DB, groupId: string, actor: Actor, typedNa
 	if (!group) return { ok: false, error: 'This group no longer exists.' };
 	// A group the host suspended is already closed and read-only, so its owner can delete it too.
 	if (group.archived_at == null && group.suspended_at == null) return { ok: false, error: 'Archive the group first; then it can be deleted for good.' };
-	const typed = typeof typedName === 'string' ? typedName.replace(/\s+/g, ' ').trim() : '';
-	if (typed.toLocaleLowerCase() !== group.name.toLocaleLowerCase()) {
+	if (!typedNameMatches(typedName, group.name)) {
 		return { ok: false, error: 'Type the group’s name exactly as it’s shown to delete it.' };
 	}
 	await db.batch(deleteGroupStatements(db, groupId));

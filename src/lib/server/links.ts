@@ -1,10 +1,10 @@
 // Rules, video and other links a group adds to a game (PRD "Links", TECH.md "Security").
 // Links belong to the group; the member who added one, a co-admin or the owner can delete it.
 import { all, one, run, type DB } from './db.ts';
-import { can } from './permissions.ts';
+import { can, type Actor } from './permissions.ts';
 import { gameVisibleInGroup } from './games.ts';
-import type { Role } from '#lib/catalog/types.ts';
 import { guessKind, LINK_KINDS, type LinkKind } from '#lib/link-kinds.ts';
+import { INVISIBLE } from '#lib/table/here.ts';
 
 export const MAX_URL_LENGTH = 2000;
 export const MAX_TITLE_LENGTH = 100;
@@ -35,7 +35,7 @@ export function parseLink(form: FormData): LinkParse {
 	const rawKind = String(form.get('kind') ?? '');
 	const kind = (LINK_KINDS as readonly string[]).includes(rawKind) ? (rawKind as LinkKind) : guessKind(url);
 
-	const title = String(form.get('title') ?? '').trim().replace(/\s+/g, ' ');
+	const title = String(form.get('title') ?? '').replace(/\s+/g, ' ').replace(INVISIBLE, '').trim();
 	if (title.length > MAX_TITLE_LENGTH) return { ok: false, error: `Keep the title under ${MAX_TITLE_LENGTH} characters.` };
 
 	const normalized = url.toString();
@@ -67,12 +67,12 @@ export async function addLink(db: DB, groupId: string, gameId: number, userId: s
 }
 
 /** Whether `actor` may delete a link that `addedBy` added. */
-export function canDeleteLink(actor: { id: string; role: Role }, addedBy: string | null): boolean {
+export function canDeleteLink(actor: Actor, addedBy: string | null): boolean {
 	return addedBy === actor.id || can(actor.role, 'delete_any_link');
 }
 
 /** Deletes a link of this group's game. False when it doesn't exist here or the actor may not. */
-export async function deleteLink(db: DB, groupId: string, gameId: number, linkId: number, actor: { id: string; role: Role }): Promise<boolean> {
+export async function deleteLink(db: DB, groupId: string, gameId: number, linkId: number, actor: Actor): Promise<boolean> {
 	const link = await one<{ added_by: string | null }>(
 		db,
 		'SELECT added_by FROM game_links WHERE id = ?1 AND group_id = ?2 AND game_id = ?3',

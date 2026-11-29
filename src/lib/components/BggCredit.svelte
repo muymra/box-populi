@@ -20,8 +20,8 @@
 				<p>
 					Game data from <a href="https://boardgamegeek.com" rel="noopener">BoardGameGeek</a>
 					<a class="logo" href="https://boardgamegeek.com" rel="noopener">
-						<img class="on-light" src={poweredByBgg} alt="Powered by BGG" width="126" height="28" />
-						<img class="on-dark" src={poweredByBggReversed} alt="Powered by BGG" width="126" height="28" />
+						<img class="on-light" src={poweredByBgg} alt="Powered by BGG" width="126" height="28" loading="lazy" decoding="async" />
+						<img class="on-dark" src={poweredByBggReversed} alt="Powered by BGG" width="126" height="28" loading="lazy" decoding="async" />
 					</a>
 				</p>
 			{/if}

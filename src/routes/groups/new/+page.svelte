@@ -44,7 +44,7 @@
 						<span class="hint">Six digits. With your group’s link and your PIN you can get back in on any device. Not your bank card’s.</span>
 					</div>
 					<div class="form-body">
-						<input id="pin" class="field pin" name="pin" required inputmode="numeric" pattern={`[0-9]{${PIN_LENGTH}}`} maxlength={PIN_LENGTH} autocomplete="off" placeholder="123456" />
+						<input id="pin" class="field pin" name="pin" required inputmode="numeric" pattern={`[0-9]{${PIN_LENGTH}}`} maxlength={PIN_LENGTH} autocomplete="off" />
 					</div>
 				</div>
 			{/if}

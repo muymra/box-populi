@@ -15,11 +15,12 @@ export const GET: RequestHandler = async (event) => {
 	const version = extras.catalogVersion;
 	// The build is in the tag too, so a deploy that changes the payload's shape can't be answered with a
 	// 304 for a copy in the old shape (a reseeded demo also restarts at the same version).
-	const etag = `"${groupId}.${version}.${build}"`;
-	const headers = { etag, 'cache-control': 'private, no-cache', vary: 'cookie' };
-	// Compared without a W/ prefix: Cloudflare can mark a tag weak when it compresses a response, and a
-	// weak tag sent back would never match, making every revalidation a full answer (D82).
-	if (event.request.headers.get('if-none-match')?.replace(/^W\//, '') === etag) {
+	const tag = `"${groupId}.${version}.${build}"`;
+	// Weak, since the same catalog compressed another way is still the same catalog: Cloudflare weakens a
+	// strong tag when it compresses (D82), and Caddy in the Docker setup rewrites one, which would end
+	// every 304 there (D90). Compared without the W/, as a browser may send either.
+	const headers = { etag: `W/${tag}`, 'cache-control': 'private, no-cache', vary: 'cookie' };
+	if (event.request.headers.get('if-none-match')?.replace(/^W\//, '') === tag) {
 		return new Response(null, { status: 304, headers });
 	}
 	return new Response(await catalogJson(db, groupId, version, build), { headers: { ...headers, 'content-type': 'application/json' } });

@@ -16,9 +16,9 @@ import {
 	setNightPlanners,
 	setStayedHome,
 	unbring,
-	updateNight,
-	type Actor
+	updateNight
 } from './nights.ts';
+import type { Actor } from './permissions.ts';
 import { loadPlays, savePlay } from './plays.ts';
 import { gameVisibleInGroup } from './games.ts';
 import { chatText, cleanDescription, cleanPictures, cleanTime, goingMembers, nightOn, nightOptions, nightPoolIds, type Night } from '#lib/nights.ts';
@@ -231,6 +231,10 @@ describe('planning nights', () => {
 		expect((await other('Wavelength')).ok).toBe(true);
 		expect((await other('alpha', 'm:ada')).ok).toBe(true); // Alpha is on Ada's shelf: reused, no new game
 		expect((await other('Secret', 'g:Nobody')).ok).toBe(false); // not on the night
+		// Someone suspended after saying they'd go can't be named the bringer, as with a shelf copy (D79).
+		await run(db, `UPDATE memberships SET suspended_at = 1 WHERE group_id = 'g1' AND user_id = 'ada'`);
+		expect((await other('Secret', 'm:ada')).ok).toBe(false);
+		await run(db, `UPDATE memberships SET suspended_at = NULL WHERE group_id = 'g1' AND user_id = 'ada'`);
 		const night = (await loadNights(db, 'g1'))[0];
 		const wavelength = night.games.find((g) => g.guestName === 'Sam')!.gameId;
 		expect(night.games.map((g) => g.gameId)).toEqual([wavelength, 1]);

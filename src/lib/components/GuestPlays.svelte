@@ -4,6 +4,7 @@
 	the same name. Shown in the member's row on the Group tab.
 -->
 <script lang="ts">
+	import { plural } from '#lib/words.ts';
 	import { untrack } from 'svelte';
 	import { enhance, type SubmitFunction } from '$app/forms';
 	import type { GuestHistory } from '#lib/server/guest-plays.ts';
@@ -20,7 +21,6 @@
 	const toggle = (id: string, on: boolean) => (unticked = on ? unticked.filter((x) => x !== id) : [...unticked, id]);
 	const count = $derived(plays.filter((p) => !unticked.includes(p.id)).length + nights.filter((n) => !unticked.includes(n.id)).length);
 	const date = (on: string) => new Date(`${on}T12:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
-	const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 </script>
 
 <p>If {member.name} came as a guest before joining, their guest plays can count for them. Pick the names they used.</p>

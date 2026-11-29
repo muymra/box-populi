@@ -23,11 +23,12 @@ export function previewMeta(p: { origin: string; path: string; siteName: string;
 	];
 }
 
-const escapeAttr = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
+/** Text made safe for HTML, in an attribute or between tags. */
+export const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 
 /** The tags as HTML, for a page the server doesn't render (the shelf, D59), so the hook adds them to its shell. */
 export function previewHtml(tags: PreviewMeta[]): string {
-	return tags.map((t) => `<meta ${t.attr}="${t.key}" content="${escapeAttr(t.content)}">`).join('');
+	return tags.map((t) => `<meta ${t.attr}="${t.key}" content="${escapeHtml(t.content)}">`).join('');
 }
 
 /**

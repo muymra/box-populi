@@ -4,6 +4,7 @@
 -->
 <script lang="ts">
 	import { announce } from '#lib/announce.svelte.ts';
+	import { onDestroy } from 'svelte';
 	import Check from '@lucide/svelte/icons/check';
 	import { formatPlayerRange } from '#lib/catalog/players.ts';
 	import { formatPlaytime } from '#lib/catalog/buckets.ts';
@@ -30,6 +31,9 @@
 	let result = $state({ added: 0, skipped: 0 });
 	// Rows a finished chunk already added: kept in the preview, unticked, so a retry sends only the rest.
 	let addedRows = $state<boolean[]>([]);
+	// Leaving the page stops checking the list: each part is up to ten Wikidata lookups, and the answers go with the panel.
+	let gone = false;
+	onDestroy(() => (gone = true));
 
 	const lines = $derived(
 		text
@@ -66,7 +70,7 @@
 		progress = { done: 0, total: all.length };
 		const found: Row[] = [];
 		try {
-			for (let i = 0; i < all.length; i += MATCH_CHUNK) {
+			for (let i = 0; i < all.length && !gone; i += MATCH_CHUNK) {
 				const { rows: chunk } = await call<{ rows: Row[] }>('/api/games/list/match', { groupId, lines: all.slice(i, i + MATCH_CHUNK) });
 				found.push(...chunk);
 				progress = { done: found.length, total: all.length };

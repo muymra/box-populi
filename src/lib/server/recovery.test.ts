@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { createTestDb } from './testing/d1.ts';
 import { all, one, run } from './db.ts';
 import { sha256Hex } from './identity.ts';
-import { cleanSignInCode, formatSignInCode, groupCounts, makeSignInCode, memberReach, mergeMember, recoveryTools, redeemSignInCode } from './recovery.ts';
+import { cleanSignInCode, formatSignInCode, makeSignInCode, memberReach, mergeMember, recoveryTools, redeemSignInCode } from './recovery.ts';
 
 let db: ReturnType<typeof createTestDb>;
 const NOW = 1_800_000_000_000;
@@ -24,10 +24,8 @@ beforeEach(async () => {
 
 describe('who can be helped back in', () => {
 	it('only people in this group alone, and only whom the actor may act on', async () => {
-		const counts = await groupCounts(db, ['bo', 'di', 'cy']);
-		expect(counts.get('bo')).toBe(1);
-		expect(counts.get('di')).toBe(2);
 		const reach = await memberReach(db, 'g1');
+		expect(reach.get('bo')?.groups).toBe(1);
 		expect(reach.get('di')).toEqual({ groups: 2, hasPin: false, joinedAt: 3 });
 		expect(reach.size).toBe(5);
 		expect(recoveryTools(owner, { id: 'bo', role: 'member' }, 1)).toEqual(['sign_in_code', 'merge']);

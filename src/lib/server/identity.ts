@@ -2,6 +2,7 @@
 // Only SHA-256 digests of tokens are stored, so a leaked database holds nothing usable.
 import { all, type DB, deleteGroupStatements, deletePersonStatements, mapRead, one, readAll, rowsOf, run, stmt, type Read } from './db.ts';
 import { bumpCatalogForUser } from './catalog.ts';
+import { keepSuspensionStatement } from './groups.ts';
 import { can } from './permissions.ts';
 import type { Role } from '#lib/catalog/types.ts';
 
@@ -150,13 +151,17 @@ export async function listMyGroups(db: DB, userId: string): Promise<MyGroup[]> {
 	return (await readAll(db, { g: myGroupsRead(db, userId) })).g;
 }
 
-/** listMyGroups as a read, to share a round trip with others (`readAll`, D59). */
-export function myGroupsRead(db: DB, userId: string): Read<MyGroup[]> {
+/**
+ * listMyGroups as a read, to share a round trip with others (`readAll`, D59). Without `counts`, every
+ * `memberCount` is 0: the group switcher on every group page has no use for it, and counting read a
+ * row per member of each group (D90).
+ */
+export function myGroupsRead(db: DB, userId: string, { counts = true } = {}): Read<MyGroup[]> {
 	return mapRead(
 		rowsOf<{ id: string; name: string; role: Role; is_demo: number; member_count: number; archived_at: number | null }>(
 			db,
 			`SELECT g.id, g.name, m.role, g.is_demo, g.archived_at,
-				(SELECT COUNT(*) FROM memberships m2 WHERE m2.group_id = g.id) AS member_count
+				${counts ? '(SELECT COUNT(*) FROM memberships m2 WHERE m2.group_id = g.id)' : '0'} AS member_count
 			 FROM memberships m JOIN groups g ON g.id = m.group_id
 			 WHERE m.user_id = ?1
 			 ORDER BY m.last_seen_at DESC, g.name`,
@@ -209,6 +214,7 @@ export async function leaveGroup(db: DB, userId: string, groupId: string): Promi
 					stmt(db, 'UPDATE groups SET catalog_version = catalog_version + 1 WHERE id = ?1', groupId),
 					// The kept catalog has their name and games until the next build (D82).
 					stmt(db, 'DELETE FROM catalog_cache WHERE group_id = ?1', groupId),
+					keepSuspensionStatement(db, groupId, userId),
 					stmt(db, 'DELETE FROM memberships WHERE group_id = ?1 AND user_id = ?2', groupId, userId)
 				]
 	);

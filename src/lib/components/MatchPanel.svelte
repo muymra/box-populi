@@ -4,6 +4,7 @@
 	ticked game is merged into its BGG game, ten per call. Stopping part-way keeps what was found.
 -->
 <script lang="ts">
+	import { onDestroy } from 'svelte';
 	import Check from '@lucide/svelte/icons/check';
 	import BoxFront from './BoxFront.svelte';
 	import { formatPlayerRange } from '#lib/catalog/players.ts';
@@ -44,6 +45,8 @@
 	let waiting = $state<string | null>(null);
 	let error = $state<string | null>(null);
 	let stopRequested = false;
+	// Leaving the page stops the lookups: each is a search on BGG, and what it found goes with the panel.
+	onDestroy(() => (stopRequested = true));
 
 	const checked = $derived(games.filter((g) => found[g.gameId]));
 	const remaining = $derived(games.filter((g) => !found[g.gameId]));

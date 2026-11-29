@@ -4,7 +4,7 @@ import { aroundAt } from './away.ts';
 import { standingOf } from '#lib/standing.ts';
 import { jsonArray, mapRead, one, readAll, rowsOf, run, stmt, type DB, type Read } from './db.ts';
 import { applyCorrection, correctionsRead } from './corrections.ts';
-import type { CatalogGame, CatalogMember, CatalogPayload, PollSource, Role } from '#lib/catalog/types.ts';
+import type { CatalogGame, CatalogMarks, CatalogMember, CatalogPayload, PollSource, Role } from '#lib/catalog/types.ts';
 
 export type GameRow = {
 	id: number;
@@ -21,7 +21,6 @@ export type GameRow = {
 	min_playtime: number | null;
 	max_playtime: number | null;
 	weight: number | null;
-	users_rated: number | null;
 	mechanics: string;
 	categories: string;
 	is_expansion: number;
@@ -31,7 +30,7 @@ export type GameRow = {
 };
 
 export const GAME_COLUMNS = `g.id, g.bgg_id, g.name, g.search_text, g.year, g.thumb_url, g.min_players, g.max_players,
-	g.best_mask, g.rec_mask, g.poll_source, g.min_playtime, g.max_playtime, g.weight, g.users_rated,
+	g.best_mask, g.rec_mask, g.poll_source, g.min_playtime, g.max_playtime, g.weight,
 	g.mechanics, g.categories, g.is_expansion, g.is_manual, g.source, g.fetched_at`;
 
 export function toCatalogGame(row: GameRow): Omit<CatalogGame, 'copies'> {
@@ -50,7 +49,6 @@ export function toCatalogGame(row: GameRow): Omit<CatalogGame, 'copies'> {
 		minPlaytime: row.min_playtime,
 		maxPlaytime: row.max_playtime,
 		weight: row.weight,
-		usersRated: row.users_rated,
 		mechanics: jsonArray<string>(row.mechanics),
 		categories: jsonArray<string>(row.categories),
 		isExpansion: row.is_expansion === 1,
@@ -88,21 +86,14 @@ export function membersRead(db: DB, groupId: string): Read<CatalogMember[]> {
 }
 
 export async function loadCatalog(db: DB, groupId: string, version: number): Promise<CatalogPayload> {
-	// One round trip for all six (D59). The shelf is `group_copies`: members' copies, less those hidden
+	// One round trip for all four (D59). The shelf is `group_copies`: members' copies, less those hidden
 	// from this group (D66), so the payload is the same for every viewer, owner included. Games and
 	// copies are read apart: joined, each game's 21 columns
 	// came back once per copy, and turning those rows into objects was most of the CPU a build cost (D65).
-	const { members, corrections, played, favourites, gameRows, copyRows } = await readAll(db, {
+	// When each game was last played and who loves it come apart, from `marksJson` (D90).
+	const { members, corrections, gameRows, copyRows } = await readAll(db, {
 		members: membersRead(db, groupId),
 		corrections: correctionsRead(db, groupId),
-		// For "not played lately" (PRD "Play log").
-		played: rowsOf<{ game_id: number; last: string }>(db, 'SELECT game_id, MAX(played_on) AS last FROM plays WHERE group_id = ?1 GROUP BY game_id', groupId),
-		// The group's favourites (D63), for the shelf filter, the sort and Play tonight.
-		favourites: rowsOf<{ game_id: number; user_id: string }>(
-			db,
-			'SELECT f.game_id, f.user_id FROM favourites f JOIN memberships m ON m.user_id = f.user_id AND m.group_id = ?1',
-			groupId
-		),
 		// With each game's `base_bgg_ids`, for the expansion links below.
 		gameRows: rowsOf<GameRow & { base_bgg_ids: string }>(
 			db,
@@ -111,28 +102,20 @@ export async function loadCatalog(db: DB, groupId: string, version: number): Pro
 			 ORDER BY g.id`,
 			groupId
 		),
-		copyRows: rowsOf<{ game_id: number; owner_id: string; lent_to_user_id: string | null; lent_to_text: string | null; added_at: number; max_players_with: number | null }>(
+		// In no order: sorting every copy in SQL took a temporary B-tree and read about twice the rows
+		// (7,840 against 4,059 at the planned scale, D90). Each game's copies are put in order below.
+		copyRows: rowsOf<{ id: number; game_id: number; owner_id: string; lent_to_user_id: string | null; lent_to_text: string | null; added_at: number; max_players_with: number | null }>(
 			db,
-			`SELECT c.game_id, c.user_id AS owner_id, c.lent_to_user_id, c.lent_to_text, c.added_at, c.max_players_with
-			 FROM group_copies c WHERE c.group_id = ?1
-			 ORDER BY c.game_id, c.id`,
+			`SELECT c.id, c.game_id, c.user_id AS owner_id, c.lent_to_user_id, c.lent_to_text, c.added_at, c.max_players_with
+			 FROM group_copies c WHERE c.group_id = ?1`,
 			groupId
 		)
 	});
 
-	const lastPlayed = new Map(played.map((p) => [p.game_id, p.last]));
-	const favouredBy = new Map<number, string[]>();
-	for (const f of favourites) favouredBy.set(f.game_id, [...(favouredBy.get(f.game_id) ?? []), f.user_id]);
 	const games = new Map<number, CatalogGame>();
-	for (const row of gameRows) {
-		games.set(row.id, {
-			...toCatalogGame(applyCorrection(row, corrections.get(row.id))),
-			lastPlayed: lastPlayed.get(row.id) ?? null,
-			favouredBy: favouredBy.get(row.id) ?? [],
-			copies: []
-		});
-	}
-	for (const row of copyRows) {
+	for (const row of gameRows) games.set(row.id, { ...toCatalogGame(applyCorrection(row, corrections.get(row.id))), copies: [] });
+	// Each game's copies in the order they were added to the shelf.
+	for (const row of copyRows.sort((a, b) => a.id - b.id)) {
 		games.get(row.game_id)?.copies.push({
 			ownerId: row.owner_id,
 			lentToUserId: row.lent_to_user_id,
@@ -166,6 +149,41 @@ export function basesOnShelf(baseBggIds: string, idByBgg: ReadonlyMap<number, nu
 	if (!Array.isArray(listed)) return [];
 	const ids = new Set(listed.flatMap((b) => (typeof b === 'number' && idByBgg.has(b) ? [idByBgg.get(b)!] : [])));
 	return [...ids].sort((a, b) => a - b);
+}
+
+/**
+ * When each game was last played in the group and which members have it as a favourite (D63), as the
+ * JSON `/api/g/<id>/marks` sends (`CatalogMarks`), kept in `plays_cache` under `groups.marks_version`.
+ * These were in the catalog, so every play and every heart made each member download the whole catalog
+ * again; the browser now adds them to it (`fetchCatalog`, D90). Kept under the version read before
+ * counting, so a change meanwhile makes the next read count again.
+ */
+export async function marksJson(db: DB, groupId: string, version: number): Promise<string> {
+	const kept = await one<{ version: number; value: string }>(db, "SELECT version, value FROM plays_cache WHERE group_id = ?1 AND key = 'marks'", groupId);
+	if (kept?.version === version) return kept.value;
+	const { played, favourites } = await readAll(db, {
+		// For "not played lately" (PRD "Play log").
+		played: rowsOf<{ game_id: number; last: string }>(db, 'SELECT game_id, MAX(played_on) AS last FROM plays WHERE group_id = ?1 GROUP BY game_id', groupId),
+		// The group's favourites (D63), for the shelf filter, the sort and Play tonight.
+		favourites: rowsOf<{ game_id: number; user_id: string }>(
+			db,
+			'SELECT f.game_id, f.user_id FROM favourites f JOIN memberships m ON m.user_id = f.user_id AND m.group_id = ?1',
+			groupId
+		)
+	});
+	const marks: CatalogMarks = { played: {}, favourites: {} };
+	for (const p of played) marks.played[p.game_id] = p.last;
+	for (const f of favourites) (marks.favourites[f.game_id] ??= []).push(f.user_id);
+	const json = JSON.stringify(marks);
+	await run(
+		db,
+		`INSERT INTO plays_cache (group_id, key, version, value) VALUES (?1, 'marks', ?2, ?3)
+		 ON CONFLICT (group_id, key) DO UPDATE SET version = excluded.version, value = excluded.value`,
+		groupId,
+		version,
+		json
+	).catch(() => {}); // too long for D1: counted again next time
+	return json;
 }
 
 /** Groups whose catalog JSON this server instance keeps; the least recently built goes first. */

@@ -3,8 +3,7 @@
 import { all, mapRead, one, readAll, rowOf, rowsOf, run, stmt, type DB, type Read } from './db.ts';
 import { fullMember } from './standing.ts';
 import { aroundStatements, dayAt } from './away.ts';
-import { bumpCatalogForGroup } from './catalog.ts';
-import { can } from './permissions.ts';
+import { can, type Actor } from './permissions.ts';
 import { gameOnNight, nightDay } from './nights.ts';
 import { FIRST_DAY, LAST_DAY, pageStart } from './log-pages.ts';
 import { cleanGuestName } from '#lib/table/here.ts';
@@ -24,11 +23,9 @@ import {
 	type PlayPlayer,
 	type StandingCounts
 } from '#lib/plays.ts';
-import type { Role } from '#lib/catalog/types.ts';
 import { complexityLevel } from '#lib/catalog/buckets.ts';
 import { wholeNumberIn } from '#lib/numbers.ts';
 
-export type Actor = { id: string; role: Role };
 export type PlayInput = { playedOn: string; coop: Coop | null; lowestWins: boolean; players: PlayPlayer[]; nightId?: string | null };
 export type Result<T = undefined> = { ok: true; value: T } | { ok: false; error: string };
 export type StoredPlay = Play & { loggedBy: string | null; lowestWins: boolean };
@@ -169,10 +166,10 @@ export function canChangePlay(actor: Actor, play: { loggedBy: string | null; pla
 }
 
 async function playOwnership(db: DB, groupId: string, playId: string) {
-	const play = await one<{ logged_by: string | null; game_id: number }>(db, 'SELECT logged_by, game_id FROM plays WHERE id = ?1 AND group_id = ?2', playId, groupId);
+	const play = await one<{ logged_by: string | null; game_id: number; played_on: string }>(db, 'SELECT logged_by, game_id, played_on FROM plays WHERE id = ?1 AND group_id = ?2', playId, groupId);
 	if (!play) return null;
 	const players = await all<{ user_id: string | null }>(db, 'SELECT user_id FROM play_players WHERE play_id = ?1', playId);
-	return { loggedBy: play.logged_by, gameId: play.game_id, players: players.map((p) => ({ userId: p.user_id })) };
+	return { loggedBy: play.logged_by, gameId: play.game_id, playedOn: play.played_on, players: players.map((p) => ({ userId: p.user_id })) };
 }
 
 function playerInserts(db: DB, playId: string, players: PlayPlayer[]): D1PreparedStatement[] {
@@ -192,7 +189,8 @@ function playerInserts(db: DB, playId: string, players: PlayPlayer[]): D1Prepare
 }
 
 /**
- * Logs a new play, or replaces play `playId` when given. Bumps the group's catalog for "last played".
+ * Logs a new play, or replaces play `playId` when given. "Last played" moves with migration 0032's
+ * triggers, in the group's marks, so the catalog every member downloads stays as it is (D90).
  * An edit keeps working after its game leaves the shelf, and keeps players who have since left the
  * group: they were in it, so they stay, but nobody outside the group can be added.
  */
@@ -229,7 +227,6 @@ export async function savePlay(db: DB, groupId: string, actor: Actor, gameId: nu
 			),
 			stmt(db, 'DELETE FROM play_players WHERE play_id = ?1', playId),
 			...playerInserts(db, playId, input.players),
-			bumpCatalogForGroup(db, groupId),
 			// Its players were around that day (D86).
 			...aroundStatements(db, groupId, input.players.map((p) => p.userId), dayAt(input.playedOn), now)
 		]);
@@ -252,7 +249,6 @@ export async function savePlay(db: DB, groupId: string, actor: Actor, gameId: nu
 			nightId
 		),
 		...playerInserts(db, id, input.players),
-		bumpCatalogForGroup(db, groupId),
 		...aroundStatements(db, groupId, input.players.map((p) => p.userId), dayAt(input.playedOn), now)
 	]);
 	return { ok: true, value: id };
@@ -264,8 +260,7 @@ export async function deletePlay(db: DB, groupId: string, actor: Actor, playId: 
 	if (!canChangePlay(actor, existing)) return { ok: false, error: 'Only whoever logged it, its players and co-admins can delete a play.' };
 	await db.batch([
 		stmt(db, 'DELETE FROM play_players WHERE play_id = ?1', playId),
-		stmt(db, 'DELETE FROM plays WHERE id = ?1', playId),
-		bumpCatalogForGroup(db, groupId)
+		stmt(db, 'DELETE FROM plays WHERE id = ?1', playId)
 	]);
 	return { ok: true, value: undefined };
 }
@@ -446,45 +441,24 @@ export function standingsRead(db: DB, groupId: string, since?: string, before?: 
 	);
 }
 
-/** Figures kept in `plays_cache` (D82): the value if it's still current, else what's needed to count and keep it. */
-export type CachedFigures<T> = { groupId: string; key: string; version: number; value: T | null };
+/**
+ * Figures kept in `plays_cache` (D82): the value if it's still current, else what's needed to count and
+ * keep it. `version` is the counter the figure is kept under; null when there's none to keep it by.
+ */
+export type CachedFigures<T> = { groupId: string; key: string; version: number | null; value: T | null };
 
 /** A string as long as this isn't kept: D1 refuses a string over 2,000,000 bytes. */
 const KEPT_FIGURES_MAX = 1_900_000;
 
 /**
- * A figure counted from the group's plays, as kept in `plays_cache`, for a batch (D59): one row. It's
- * current while the group's `standings_version` stands, which triggers bump whenever plays, their seats
- * or the group's members change (migration 0025). `keptFigures` counts and keeps it when not.
- */
-function cachedFiguresRead<T>(db: DB, groupId: string, key: string): Read<CachedFigures<T>> {
-	return mapRead(
-		rowOf<{ version: number; cached: number | null; value: string | null }>(
-			db,
-			`SELECT g.standings_version AS version, k.version AS cached, k.value
-			 FROM groups g LEFT JOIN plays_cache k ON k.group_id = g.id AND k.key = ?2
-			 WHERE g.id = ?1`,
-			groupId,
-			key
-		),
-		(row) => ({
-			groupId,
-			key,
-			version: row?.version ?? 0,
-			value: row && row.value != null && row.cached === row.version ? (JSON.parse(row.value) as T) : null
-		})
-	);
-}
-
-/**
- * The figure from `cachedFiguresRead`, counted with `read` and kept when it wasn't current. It's kept
- * under the version read before counting, so a play logged meanwhile makes the next read count again.
+ * The figure from a cached read, counted with `read` and kept when it wasn't current. It's kept under
+ * the version read before counting, so a play logged meanwhile makes the next read count again.
  */
 async function keptFigures<T>(db: DB, cached: CachedFigures<T>, read: Read<T>): Promise<T> {
 	if (cached.value != null) return cached.value;
 	const { value } = await readAll(db, { value: read });
 	const json = JSON.stringify(value);
-	if (json.length <= KEPT_FIGURES_MAX) {
+	if (cached.version != null && json.length <= KEPT_FIGURES_MAX) {
 		await run(
 			db,
 			`INSERT INTO plays_cache (group_id, key, version, value) VALUES (?1, ?2, ?3, ?4)
@@ -498,24 +472,106 @@ async function keptFigures<T>(db: DB, cached: CachedFigures<T>, read: Read<T>): 
 	return value;
 }
 
-/** The leaderboard's counts for a period, kept: one row, where counting read about 18,000 rows for the year at the planned scale on every plays page and profile. */
-export type CachedStandings = CachedFigures<StandingCounts[]> & { since: string; before: string };
+/** The first day of this year (UTC). Plays before it are counted and kept apart (D90). */
+export function yearStart(now = Date.now()): string {
+	return `${new Date(now).getUTCFullYear()}-01-01`;
+}
 
-export function cachedStandingsRead(db: DB, groupId: string, since?: string, before?: string): Read<CachedStandings> {
+type KeptCounts = CachedFigures<StandingCounts[]> & { since: string; before: string };
+
+/**
+ * The leaderboard's counts for a period, kept: a row or two, where counting read about 18,000 rows for
+ * the year at the planned scale on every plays page and profile. A period up to this year's start is
+ * kept under `past_standings_version`, which only plays dated before it move (migration 0030); one from
+ * it on under `standings_version`, which every play moves (0025); and one across it, such as "All time",
+ * as both parts, added together by `standingsFor`. So a play logged tonight leaves the years before
+ * counted, where it made "All time" count every play the group ever had again (D90).
+ */
+export type CachedStandings = { parts: KeptCounts[] };
+
+export function cachedStandingsRead(db: DB, groupId: string, since?: string, before?: string, now = Date.now()): Read<CachedStandings> {
 	const from = since ?? FIRST_DAY;
 	const to = before ?? LAST_DAY;
-	return mapRead(cachedFiguresRead<StandingCounts[]>(db, groupId, `standings ${from} ${to}`), (c) => ({ ...c, since: from, before: to }));
+	const start = yearStart(now);
+	const periods: Array<[string, string]> = from < start && to > start ? [[from, start], [start, to]] : [[from, to]];
+	// Their own key prefixes, so a figure is only ever checked against the counter it was kept under.
+	const keys = periods.map(([a, b]) => (b <= start ? `past-standings ${a} ${b}` : `standings ${a} ${b}`));
+	return mapRead(
+		rowsOf<{ now_version: number; past_version: number; key: string | null; version: number | null; value: string | null }>(
+			db,
+			`SELECT g.standings_version AS now_version, g.past_standings_version AS past_version, k.key, k.version, k.value
+			 FROM groups g LEFT JOIN plays_cache k ON k.group_id = g.id AND k.key IN (?2, ?3)
+			 WHERE g.id = ?1`,
+			groupId,
+			keys[0],
+			keys.at(-1)
+		),
+		(rows) => ({
+			parts: periods.map(([a, b], i) => {
+				const version = (b <= start ? rows[0]?.past_version : rows[0]?.now_version) ?? null;
+				const row = rows.find((r) => r.key === keys[i]);
+				const value = version != null && row?.value != null && row.version === version ? (JSON.parse(row.value) as StandingCounts[]) : null;
+				return { groupId, key: keys[i], version, value, since: a, before: b };
+			})
+		})
+	);
 }
 
-export function standingsFor(db: DB, cached: CachedStandings): Promise<StandingCounts[]> {
-	return keptFigures(db, cached, standingsRead(db, cached.groupId, cached.since, cached.before));
+export async function standingsFor(db: DB, cached: CachedStandings): Promise<StandingCounts[]> {
+	const counted = await Promise.all(cached.parts.map((p) => keptFigures(db, p, standingsRead(db, p.groupId, p.since, p.before))));
+	return counted.length === 1 ? counted[0] : addCounts(counted);
 }
 
-/** A member's play history in the group for their profile (`playOutcomesRead` with `withUser`), kept: about 6,000 rows for a regular at the planned scale. */
+/** Two periods' counts as one: every figure added, the latest play the later. */
+export function addCounts(lists: ReadonlyArray<readonly StandingCounts[]>): StandingCounts[] {
+	const byUser = new Map<string, StandingCounts>();
+	for (const c of lists.flat()) {
+		const was = byUser.get(c.userId);
+		byUser.set(
+			c.userId,
+			was
+				? {
+						userId: c.userId,
+						plays: was.plays + c.plays,
+						wins: was.wins + c.wins,
+						coopWins: was.coopWins + c.coopWins,
+						coopScored: (was.coopScored ?? was.coopWins) + (c.coopScored ?? c.coopWins),
+						scored: was.scored.map((n, i) => n + (c.scored[i] ?? 0)),
+						latest: was.latest > c.latest ? was.latest : c.latest
+					}
+				: c
+		);
+	}
+	return [...byUser.values()];
+}
+
+/**
+ * A member's play history in the group for their profile (`playOutcomesRead` with `withUser`), kept: about
+ * 6,000 rows for a regular at the planned scale. Kept under the member's own `outcomes_version`, which only
+ * a change to a play they're in moves (migration 0030, D90); nothing is kept for someone not in the group.
+ */
 export type CachedOutcomes = CachedFigures<PlayOutcome[]> & { userId: string };
 
 export function cachedOutcomesRead(db: DB, groupId: string, userId: string): Read<CachedOutcomes> {
-	return mapRead(cachedFiguresRead<PlayOutcome[]>(db, groupId, `outcomes ${userId}`), (c) => ({ ...c, userId }));
+	const key = `outcomes ${userId}`;
+	return mapRead(
+		rowOf<{ version: number | null; cached: number | null; value: string | null }>(
+			db,
+			`SELECT m.outcomes_version AS version, k.version AS cached, k.value
+			 FROM memberships m LEFT JOIN plays_cache k ON k.group_id = m.group_id AND k.key = ?3
+			 WHERE m.group_id = ?1 AND m.user_id = ?2`,
+			groupId,
+			userId,
+			key
+		),
+		(row) => ({
+			groupId,
+			key,
+			userId,
+			version: row?.version ?? null,
+			value: row?.version != null && row.value != null && row.cached === row.version ? (JSON.parse(row.value) as PlayOutcome[]) : null
+		})
+	);
 }
 
 export function outcomesFor(db: DB, cached: CachedOutcomes): Promise<PlayOutcome[]> {

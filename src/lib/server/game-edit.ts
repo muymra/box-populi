@@ -7,7 +7,7 @@ import { one, stmt, type DB } from './db.ts';
 import { bumpCatalogForGames, bumpCatalogForGroup } from './catalog.ts';
 import { groupCorrections } from './corrections.ts';
 import { gameVisibleInGroup, parseManualGame } from './games.ts';
-import { atLeast } from './permissions.ts';
+import { atLeast, type Actor } from './permissions.ts';
 import { buildSearchText } from '#lib/catalog/normalize.ts';
 import type { Role } from '#lib/catalog/types.ts';
 import { BUCKET_WEIGHTS, WEIGHT_BUCKETS, weightBucket, type WeightBucket } from '#lib/catalog/buckets.ts';
@@ -52,7 +52,7 @@ export function mayEditGame(visibleRow: { source: string; is_manual: number }, r
  * Who may correct a game for a group: anyone in it with the game on their shelf, and its co-admins
  * and owner when the group shows the game. Never a game from BGG.
  */
-export async function canEditGame(db: DB, groupId: string, actor: { id: string; role: Role }, gameId: number): Promise<boolean> {
+export async function canEditGame(db: DB, groupId: string, actor: Actor, gameId: number): Promise<boolean> {
 	if (!(await correctableGame(db, gameId))) return false;
 	if (!(await gameVisibleInGroup(db, groupId, gameId))) return false;
 	if (atLeast(actor.role, 'admin')) return true;
@@ -93,7 +93,7 @@ export type EditResult = { ok: true } | { ok: false; error: string };
 export async function editGame(
 	db: DB,
 	groupId: string,
-	actor: { id: string; role: Role },
+	actor: Actor,
 	gameId: number,
 	form: FormData,
 	now: number

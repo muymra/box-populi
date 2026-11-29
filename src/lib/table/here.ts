@@ -35,9 +35,12 @@ export function serializeHere(here: Here, now: number): string {
 	return JSON.stringify({ members: here.members, guests: here.guests, at: now, ...(here.seed ? { seed: here.seed } : {}) });
 }
 
-/** A guest's name with spaces tidied and the length capped, or null when nothing is left. */
+/** Control characters and the marks that flip text direction, which could make one name read as another (D90). */
+export const INVISIBLE = /[\p{Cc}\u200E\u200F\u202A-\u202E\u2066-\u2069]/gu;
+
+/** A guest's name with spaces tidied, invisible characters dropped and the length capped, or null when nothing is left. */
 export function cleanGuestName(raw: string): string | null {
-	const name = raw.replace(/\s+/g, ' ').trim().slice(0, MAX_GUEST_NAME).trim();
+	const name = raw.replace(/\s+/g, ' ').replace(INVISIBLE, '').trim().slice(0, MAX_GUEST_NAME).trim();
 	return name || null;
 }
 

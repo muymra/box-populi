@@ -34,8 +34,8 @@ const PROFILE_GAMES = `SELECT c.game_id FROM group_copies c WHERE c.group_id = ?
 	WHERE f.user_id = ?2 AND ${onShelf('?1', 'f.game_id')}`;
 
 type NightMarkRow = { id: string; night_on: string; subject_mark: number | null; viewer_mark: number | null };
-type FlagRow = GameRow & { subject_owns: number; subject_loves: number; viewer_loves: number; played_here: number; viewer_played: number };
-type CopyRow = { game_id: number; owner_id: string; lent_to_user_id: string | null; lent_to_text: string | null; added_at: number };
+type FlagRow = GameRow & { subject_owns: number; subject_loves: number; viewer_loves: number; played_here: number };
+type CopyRow = { id: number; game_id: number; owner_id: string; lent_to_user_id: string | null; lent_to_text: string | null; added_at: number };
 
 /**
  * Everything a profile reads, for one `readAll` after the access check (D59): up to eight statements.
@@ -50,11 +50,8 @@ export function profileReads(db: DB, groupId: string, subjectId: string, viewerI
 			   EXISTS (SELECT 1 FROM group_copies c WHERE c.group_id = ?1 AND c.user_id = ?2 AND c.game_id = g.id) AS subject_owns,
 			   EXISTS (SELECT 1 FROM favourites f WHERE f.user_id = ?2 AND f.game_id = g.id) AS subject_loves,
 			   EXISTS (SELECT 1 FROM favourites f WHERE f.user_id = ?3 AND f.game_id = g.id) AS viewer_loves,
-			   EXISTS (SELECT 1 FROM plays p WHERE p.group_id = ?1 AND p.game_id = g.id) AS played_here,
-			   EXISTS (SELECT 1 FROM plays p CROSS JOIN play_players pp
-			           WHERE p.group_id = ?1 AND p.game_id = g.id AND pp.play_id = p.id AND +pp.user_id = ?3) AS viewer_played
-			 FROM games g WHERE g.id IN (${PROFILE_GAMES})
-			 ORDER BY g.id`,
+			   EXISTS (SELECT 1 FROM plays p WHERE p.group_id = ?1 AND p.game_id = g.id) AS played_here
+			 FROM games g WHERE g.id IN (${PROFILE_GAMES})`,
 			groupId,
 			subjectId,
 			viewerId
@@ -64,10 +61,11 @@ export function profileReads(db: DB, groupId: string, subjectId: string, viewerI
 			// From the profile's games to their copies: led by members instead, SQLite probed every member's
 			// copies for every game, about 32,000 rows for a heavy player at the planned scale (D70). Through
 			// the view it still did, about 100 rows a game, so the copies come by game (D82).
-			`SELECT c.game_id, c.user_id AS owner_id, c.lent_to_user_id, c.lent_to_text, c.added_at
+			// No ORDER BY, here or for the games: sorting in SQL took a temporary B-tree each, about 950 rows
+			// for a heavy owner (D90). assembleProfileGames puts them in order.
+			`SELECT c.id, c.game_id, c.user_id AS owner_id, c.lent_to_user_id, c.lent_to_text, c.added_at
 			 FROM (${PROFILE_GAMES}) ids CROSS JOIN copies c
-			 WHERE c.game_id = ids.game_id AND ${copyOnShelf('?1', 'c')}
-			 ORDER BY c.game_id, c.id`,
+			 WHERE c.game_id = ids.game_id AND ${copyOnShelf('?1', 'c')}`,
 			groupId,
 			subjectId
 		),
@@ -100,17 +98,18 @@ export function profileReads(db: DB, groupId: string, subjectId: string, viewerI
 			viewerId,
 			today
 		),
-		// The nights the viewer played at, for "nights you both went to"; the person's come from their plays.
-		viewerPlayNights:
-			viewerId && viewerId !== subjectId
-				? rowsOf<{ night_id: string }>(
-						db,
-						`SELECT DISTINCT p.night_id FROM play_players pp CROSS JOIN plays p
-						 WHERE pp.user_id = ?2 AND p.id = pp.play_id AND p.group_id = ?1 AND p.night_id IS NOT NULL`,
-						groupId,
-						viewerId
-					)
-				: (known([]) as Read<Array<{ night_id: string }>>),
+		// The games the viewer has played here and the nights they played at, from one pass over their seats:
+		// "new to you", and "nights you both went to" (the person's nights come from their plays). Asked game
+		// by game, this read about twice the rows for a heavy owner's profile (D90).
+		viewerPlays: viewerId
+			? rowsOf<{ game_id: number; night_id: string | null }>(
+					db,
+					`SELECT DISTINCT p.game_id, p.night_id FROM play_players pp CROSS JOIN plays p
+					 WHERE pp.user_id = ?2 AND p.id = pp.play_id AND p.group_id = ?1`,
+					groupId,
+					viewerId
+				)
+			: (known([]) as Read<Array<{ game_id: number; night_id: string | null }>>),
 		// Only on your own profile: your live Play soon marks on games on this shelf (D64), with when each ends.
 		playSoonRows:
 			viewerId === subjectId
@@ -131,8 +130,13 @@ export function profileReads(db: DB, groupId: string, subjectId: string, viewerI
 	};
 }
 
-/** The profile's games as the shelf's cubes draw them, with the group's own corrections. */
-export function assembleProfileGames(rows: FlagRow[], copies: CopyRow[], corrections: Map<number, Correction>): ProfileGame[] {
+/** The games and nights the viewer played here, from `viewerPlays`. */
+export function viewerPlayed(rows: ReadonlyArray<{ game_id: number; night_id: string | null }>): { games: Set<number>; nights: Set<string> } {
+	return { games: new Set(rows.map((r) => r.game_id)), nights: new Set(rows.flatMap((r) => (r.night_id ? [r.night_id] : []))) };
+}
+
+/** The profile's games as the shelf's cubes draw them, with the group's own corrections; `played` is the viewer's games played here. */
+export function assembleProfileGames(rows: FlagRow[], copies: CopyRow[], corrections: Map<number, Correction>, played: ReadonlySet<number>): ProfileGame[] {
 	const games = new Map<number, ProfileGame>();
 	for (const row of rows) {
 		games.set(row.id, {
@@ -142,13 +146,14 @@ export function assembleProfileGames(rows: FlagRow[], copies: CopyRow[], correct
 			subjectLoves: row.subject_loves === 1,
 			viewerLoves: row.viewer_loves === 1,
 			playedHere: row.played_here === 1,
-			viewerPlayed: row.viewer_played === 1
+			viewerPlayed: played.has(row.id)
 		});
 	}
-	for (const c of copies) {
+	// Each game's copies in the order they were added.
+	for (const c of copies.sort((a, b) => a.id - b.id)) {
 		games.get(c.game_id)?.copies.push({ ownerId: c.owner_id, lentToUserId: c.lent_to_user_id, lentOut: c.lent_to_text != null, addedAt: c.added_at });
 	}
-	return [...games.values()].sort((a, b) => a.name.localeCompare(b.name));
+	return [...games.values()].sort((a, b) => a.name.localeCompare(b.name) || a.id - b.id);
 }
 
 export function assembleWants(rows: Array<GameRow & { viewer_wants: number }>, corrections: Map<number, Correction>): ProfileWant[] {

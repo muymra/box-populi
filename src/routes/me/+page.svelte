@@ -52,14 +52,14 @@
 			</div>
 			<div class="form-body">
 				<form method="POST" action="?/setPin" class="inline">
-					<input id="pin" class="field pin" name="pin" required inputmode="numeric" pattern={`[0-9]{${PIN_LENGTH}}`} maxlength={PIN_LENGTH} autocomplete="off" placeholder="123456" />
+					<input id="pin" class="field pin" name="pin" required inputmode="numeric" pattern={`[0-9]{${PIN_LENGTH}}`} maxlength={PIN_LENGTH} autocomplete="off" />
 					<button class="btn">{data.pinSetAt ? 'Change PIN' : 'Set PIN'}</button>
 				</form>
 				{#if form?.pinError}<p class="banner error" role="alert">{form.pinError}</p>{/if}
 				{#if form?.pinSaved}
-					<p class="muted" {@attach announce}>PIN saved.</p>
+					<p class="muted" {@attach announce}>PIN saved.{form.signedOut ? ` Your other ${form.signedOut === 1 ? 'device is' : `${form.signedOut} devices are`} signed out.` : ''}</p>
 				{:else if data.pinSetAt}
-					<p class="muted">Set {new Date(data.pinSetAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })}. Six digits, not your bank card’s.</p>
+					<p class="muted">Set {new Date(data.pinSetAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })}. Six digits, not your bank card’s. Changing it signs out your other devices.</p>
 				{:else}
 					<p class="muted">Not set yet. Without one, getting in on another device needs your sign-in link.</p>
 				{/if}

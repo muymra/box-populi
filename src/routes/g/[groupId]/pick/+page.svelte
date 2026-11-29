@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { andList } from '#lib/words.ts';
 	import { announce } from '#lib/announce.svelte.ts';
 	import { onMount, tick } from 'svelte';
 	import { goto } from '$app/navigation';
@@ -16,7 +17,7 @@
 	import { playerColor } from '#lib/catalog/colors.ts';
 	import { MANY_PLAYERS, PLAYER_CHOICES, formatPlayerRange, maskHas, playerChoiceLabel } from '#lib/catalog/players.ts';
 	import { DEFAULT_FILTERS, filterGames, keepMatching, shelfExtensions, sortGames } from '#lib/catalog/filter.ts';
-	import { addedCounts, expansionsAdding, expansionsOnHand, type OnHand } from '#lib/catalog/extensions.ts';
+	import { addedCounts, expansionsAdding, expansionsOnHand, ownersText, type OnHand } from '#lib/catalog/extensions.ts';
 	import Puzzle from '@lucide/svelte/icons/puzzle';
 	import {
 		LINEUP_SIZE,
@@ -141,8 +142,7 @@
 	function soonLine(game: CatalogGame): string | null {
 		const names = soonNames(game);
 		if (!names.length) return null;
-		const who = names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
-		return `${who} would like to play this soon`;
+		return `${andList(names)} would like to play this soon`;
 	}
 
 	// Game nights (PRD "Game night"): on a night's date, the games are that night's pool.
@@ -218,7 +218,7 @@
 		return (
 			addedCounts(game, addingOf(game), (id) => memberMap.get(id)?.name ?? 'Someone', (e) => {
 				const owners = ownersOf(e);
-				return owners.length ? ` (${ownerText(owners)})` : '';
+				return owners.length ? ` (${ownersText(owners.map((o) => o.name))})` : '';
 			})?.line ?? null
 		);
 	}
@@ -577,12 +577,6 @@
 		const range = formatPlayerRange(game.minPlayers, game.maxPlayers);
 		return [range ? `${range} players` : null, formatPlaytime(game.minPlaytime, game.maxPlaytime), bucket && BUCKET_LABELS[bucket]].filter(Boolean).join(' · ');
 	}
-	/** Whose copy it is, by name: "Ada’s", "Ada’s or Dewi’s", "Ada’s, Dewi’s or 2 others". */
-	function ownerText(owners: { name: string }[]) {
-		const names = owners.map((o) => `${o.name}’s`);
-		if (names.length <= 2) return names.join(' or ');
-		return `${names.slice(0, 2).join(', ')} or ${names.length - 2} ${names.length === 3 ? 'other' : 'others'}`;
-	}
 </script>
 
 <svelte:head><title>Game night · {data.group.name}</title></svelte:head>
@@ -802,7 +796,7 @@
 							<span class="owners">
 								{#if owners.length}
 									<span class="squares" aria-hidden="true">{#each owners.slice(0, 3) as o (o.id)}<i style:background={playerColor(o.colorIndex).fill}></i>{/each}</span>
-									{ownerText(owners)}
+									{ownersText(owners.map((o) => o.name))}
 								{/if}
 								{#if label}<span class="tag best num">{label}</span>{/if}
 								{#each tags as tag (tag)}<span class="tag best">{tag}</span>{/each}

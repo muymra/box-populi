@@ -1,8 +1,9 @@
-import { error, fail } from '@sveltejs/kit';
+import { error, fail, type RequestEvent } from '@sveltejs/kit';
 import { requireRead, requireRole } from '#lib/server/authz.ts';
 import { membersRead } from '#lib/server/catalog.ts';
 import { applyCorrection, correctionsRead } from '#lib/server/corrections.ts';
-import { known, readAll } from '#lib/server/db.ts';
+import { jsonArray, known, readAll } from '#lib/server/db.ts';
+import { positiveId } from '#lib/numbers.ts';
 import { groupPlaySoonRead, myPlaySoonRead, setPlaySoon } from '#lib/server/interest.ts';
 import { getDb } from '#lib/server/platform.ts';
 import { addWish, landedRead, removeWish, wantedFrom, wantedRead } from '#lib/server/wishlist.ts';
@@ -38,7 +39,7 @@ export const load: PageServerLoad = async (event) => {
 			.filter((row) => !marked.has(row.id))
 			.map((row) => {
 				const g = applyCorrection(row, r.corrections.get(row.id));
-				const ids = JSON.parse(g.owners) as string[];
+				const ids = jsonArray<string>(g.owners);
 				const owners = ids
 					.map(person)
 					.filter((m) => m != null)
@@ -63,7 +64,7 @@ export const load: PageServerLoad = async (event) => {
 				isExpansion: g.is_expansion === 1,
 				marks: g.marks,
 				mine: g.mine === 1,
-				owners: (JSON.parse(g.owners) as string[])
+				owners: jsonArray<string>(g.owners)
 					.map(person)
 					.filter((m) => m != null)
 					.map((m) => ({ name: m.name, colorIndex: m.colorIndex }))
@@ -89,32 +90,27 @@ export const load: PageServerLoad = async (event) => {
 	};
 };
 
-function gameIdOf(form: FormData): number {
-	const gameId = Number(form.get('gameId'));
-	if (!Number.isInteger(gameId) || gameId <= 0) error(404, 'Game not found');
-	return gameId;
+/** An action's start: `requireRole(member)`, then the form and the game it names. */
+async function asMember(event: RequestEvent<{ groupId: string }>) {
+	const db = getDb();
+	const { groupId } = event.params;
+	const { actor } = await requireRole(event, db, groupId, 'member');
+	const form = await event.request.formData();
+	return { db, groupId, me: actor.id, form, gameId: positiveId(form.get('gameId')) ?? error(404, 'Game not found') };
 }
 
 export const actions: Actions = {
 	want: async (event) => {
-		const db = getDb();
-		const { groupId } = event.params;
-		await requireRole(event, db, groupId, 'member');
-		const form = await event.request.formData();
-		const gameId = gameIdOf(form);
-		if (form.get('on') === '0') await removeWish(db, event.locals.user!.id, gameId);
-		else if (!(await addWish(db, groupId, event.locals.user!.id, gameId, Date.now()))) error(404, 'Game not found');
+		const { db, groupId, me, form, gameId } = await asMember(event);
+		if (form.get('on') === '0') await removeWish(db, me, gameId);
+		else if (!(await addWish(db, groupId, me, gameId, Date.now()))) error(404, 'Game not found');
 		return { wishChanged: true };
 	},
 
 	// "Me too" on a Play soon game (D83): the same mark as the game page's Play soon button.
 	playSoon: async (event) => {
-		const db = getDb();
-		const { groupId } = event.params;
-		await requireRole(event, db, groupId, 'member');
-		const form = await event.request.formData();
-		const gameId = gameIdOf(form);
-		const result = await setPlaySoon(db, groupId, event.locals.user!.id, gameId, form.get('on') !== '0', Date.now(), event.locals.config.playSoon);
+		const { db, groupId, me, form, gameId } = await asMember(event);
+		const result = await setPlaySoon(db, groupId, me, gameId, form.get('on') !== '0', Date.now(), event.locals.config.playSoon);
 		return result.ok ? { playSoonChanged: true } : fail(400, { playSoonError: result.error });
 	}
 };

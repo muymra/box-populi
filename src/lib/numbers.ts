@@ -7,3 +7,9 @@ export function wholeNumberIn(raw: unknown, min: number, max: number): number | 
 	const n = Number(text);
 	return n >= min && n <= max ? n : null;
 }
+
+/** A row id from a form field, a route parameter or a JSON body: a whole number above zero, or null. */
+export function positiveId(raw: unknown): number | null {
+	const n = typeof raw === 'number' || typeof raw === 'string' ? Number(raw) : NaN;
+	return Number.isSafeInteger(n) && n > 0 ? n : null;
+}

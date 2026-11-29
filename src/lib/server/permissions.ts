@@ -3,6 +3,9 @@
 import type { Role } from '#lib/catalog/types.ts';
 import type { Standing } from '#lib/standing.ts';
 
+/** Who is doing something in a group, and their role there; `requireRole` returns it as `actor`. */
+export type Actor = { id: string; role: Role };
+
 export type GroupAction =
 	| 'rename'
 	| 'regenerate_code'

@@ -1,11 +1,11 @@
 <script lang="ts">
+	import { andList } from '#lib/words.ts';
 	// A sign-in link's landing (D25, D46). Opening the link only asks; the button signs in, so a chat
 	// app's preview can't. The panel says whose link it is and which groups it opens.
 	import KeyRound from '@lucide/svelte/icons/key-round';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
-	const list = (names: string[]) => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`);
 </script>
 
 <svelte:head>
@@ -45,7 +45,7 @@
 					<span class="key" aria-hidden="true"><KeyRound size={22} /></span>
 					<div>
 						<h2>{data.name}</h2>
-						<p>{data.groups.length ? `In ${list(data.groups)}` : 'Not in a group yet'}</p>
+						<p>{data.groups.length ? `In ${andList(data.groups)}` : 'Not in a group yet'}</p>
 					</div>
 				</div>
 			</div>

@@ -4,6 +4,22 @@ Box Populi uses semantic versioning and stays at 0.x until Carlo calls a 1.0 (DE
 
 ## Unreleased
 
+**Upgrading:** four migrations, `0029_suspension_kept.sql` to `0032_catalog_marks.sql` (a table, three columns, an index and triggers). On Cloudflare, note a Time Travel bookmark and export a backup first, then apply them before deploying (SELF_HOSTING.md "Upgrading"). Docker, Vercel and Netlify apply them on their first request. No new settings and no demo reseed. Docker hosts get compression from the updated `Caddyfile`.
+
+- Choosing a PIN refuses the ones anyone would try first: one digit six times, runs like 123456 or 654321, and repeats like 121212. PINs already set keep working.
+- Changing your PIN signs out your other devices, as making a new sign-in link does.
+- A suspension outlasts leaving: someone suspended who leaves a group, or is removed, and joins again with its code comes back suspended, with the same note.
+- Someone waiting to be let in can no longer use "Find them on BoardGameGeek", which changes every group's copies and plays of a typed-in game.
+- Someone suspended in a group can't be named as bringing a typed-in game to a night, as they already couldn't for a game on their shelf.
+- Paste a list says why it was refused (suspended, archived, waiting) instead of "Something went wrong".
+- A typed-in game's picture address is limited to 2,000 characters, like a link's.
+- Guest names and link titles drop invisible control and text-direction characters, which could make one name read as another.
+- Play tonight and a night's page name an expansion's owners the same way: "Ada’s, Dewi’s or 2 others".
+- Logging a play or a heart no longer makes every member download the whole shelf again: when each game was last played and who loves it come separately, a few kilobytes, and the shelf adds them.
+- Fewer database reads: building a group's shelf data reads about 40% fewer rows, another member's profile about a third fewer, and the group pages a little less. "All time" on the plays page no longer counts every play the group ever had after each new one, and a member's profile is counted again only when a play they're in changes. BGG's 30-day refresh finds a big shelf's due games in under a hundred rows instead of about 19,000, and no longer makes every member download the shelf again when a game came back unchanged.
+- Leaving the Add page stops "Find them on BoardGameGeek" and Paste a list from asking for more. The shelf no longer draws hundreds of games for a moment when a filter changes after scrolling far down. The font starts loading with the page, and the BGG logo in the footer waits until it's near the screen.
+- Docker: Caddy compresses pages and the shelf's data (`encode zstd gzip`), which the app on Node sent uncompressed.
+
 ## 0.13.0 (2026-11-26)
 
 **Upgrading:** one migration, `0028_points_by_complexity.sql` (a column on `groups` and two triggers). On Cloudflare, note a Time Travel bookmark and export a backup first, then apply it before deploying (SELF_HOSTING.md "Upgrading"). Docker, Vercel and Netlify apply it on their first request. No new settings, and no demo reseed.

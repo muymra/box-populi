@@ -5,12 +5,10 @@
 // `off_shelf` is what `group_copies` and `copyOnShelf` read; a trigger moves the catalog's version
 // whenever it changes (migration 0027).
 import { all, stmt, type DB } from './db.ts';
-import { can } from './permissions.ts';
+import { can, type Actor } from './permissions.ts';
 import { AWAY_MONTHS, AWAY_MONTH_MS, type AwaySetting } from '#lib/away.ts';
 import { wholeNumberIn } from '#lib/numbers.ts';
-import type { Role } from '#lib/catalog/types.ts';
 
-type Actor = { id: string; role: Role };
 type Result = { ok: true } | { ok: false; error: string };
 
 const DAY_MS = 86_400_000;

@@ -5,8 +5,7 @@
 import { aroundStatements, dayAt } from './away.ts';
 import { all, readAll, rowsOf, stmt, type DB } from './db.ts';
 import { standingOf } from '#lib/standing.ts';
-import { can } from './permissions.ts';
-import type { Actor } from './group-admin.ts';
+import { can, type Actor } from './permissions.ts';
 import type { Role } from '#lib/catalog/types.ts';
 
 export type GuestPlay = { id: string; on: string; game: string };

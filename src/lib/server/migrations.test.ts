@@ -188,3 +188,23 @@ describe('0027: members who have been away (D86)', () => {
 		expect(raw.prepare(`SELECT COUNT(*) AS n FROM memberships WHERE off_shelf = 1`).get()).toEqual({ n: 0 });
 	});
 });
+
+describe('0030: kept counts apart (D90)', () => {
+	it('drops the play histories kept under the group’s counter, and leaves the standings kept under it', () => {
+		const raw = new DatabaseSync(':memory:');
+		applyMigrationsSync(
+			raw,
+			MIGRATIONS.filter((m) => m.name < '0030')
+		);
+		raw.exec(`
+			INSERT INTO users (id, name, created_at) VALUES ('ada', 'Ada', 0);
+			INSERT INTO groups (id, name, code, created_at) VALUES ('g1', 'One', 'K7M4P', 0);
+			INSERT INTO memberships (group_id, user_id, role, joined_at, last_seen_at) VALUES ('g1', 'ada', 'owner', 0, 0);
+			INSERT INTO plays_cache (group_id, key, version, value) VALUES
+				('g1', 'outcomes ada', 3, '[]'), ('g1', 'standings 2026-01-01 9999-12-31', 3, '[]');
+		`);
+		applyMigrationsSync(raw);
+		expect(raw.prepare('SELECT key FROM plays_cache ORDER BY key').all()).toEqual([{ key: 'standings 2026-01-01 9999-12-31' }]);
+		expect(raw.prepare('SELECT outcomes_version FROM memberships').get()).toEqual({ outcomes_version: 0 });
+	});
+});

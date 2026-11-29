@@ -4,7 +4,6 @@
 // "someone going would like to play this", and the Wanted tab counts the marks on the shelf's games
 // (D83). None of them says who.
 import { all, mapRead, rowsOf, run, stmt, type DB, type Read } from './db.ts';
-import { bumpCatalogForUser } from './catalog.ts';
 import { gameVisibleInGroup } from './games.ts';
 import type { PlaySoonRule } from './instance.ts';
 import { copyOnShelf, onShelf } from './shelf.ts';
@@ -69,14 +68,13 @@ async function onGroupShelf(db: DB, groupId: string, gameId: number): Promise<bo
 	return rows.length > 0;
 }
 
-/** Hearts or un-hearts a game on the group's shelf. The catalogs of the person's groups carry it. */
+/** Hearts or un-hearts a game on the group's shelf. Migration 0032's triggers move the marks of the person's groups (D90). */
 export async function setFavourite(db: DB, groupId: string, userId: string, gameId: number, on: boolean, now: number): Promise<boolean> {
 	if (on && !(await onGroupShelf(db, groupId, gameId))) return false;
 	await db.batch([
 		on
 			? stmt(db, 'INSERT INTO favourites (user_id, game_id, added_at) VALUES (?1, ?2, ?3) ON CONFLICT(user_id, game_id) DO NOTHING', userId, gameId, now)
-			: stmt(db, 'DELETE FROM favourites WHERE user_id = ?1 AND game_id = ?2', userId, gameId),
-		bumpCatalogForUser(db, userId)
+			: stmt(db, 'DELETE FROM favourites WHERE user_id = ?1 AND game_id = ?2', userId, gameId)
 	]);
 	return true;
 }

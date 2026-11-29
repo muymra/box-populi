@@ -1,8 +1,8 @@
 // Game nights on the server (PRD "Game night", DECISIONS D38): planning, who's going, the bring
 // list, and reading nights back. Every function takes the group; nothing crosses groups.
 import { all, known, mapRead, one, readAll, rowOf, rowsOf, stmt, type DB, type Read } from './db.ts';
-import { can } from './permissions.ts';
-import { fullMember } from './standing.ts';
+import { can, type Actor } from './permissions.ts';
+import { fullMember, isFullMember } from './standing.ts';
 import { aroundNightStatements, aroundStatements, dayAt } from './away.ts';
 import { GAME_COLUMNS, bumpCatalogForGroup, toCatalogGame } from './catalog.ts';
 import { FIRST_DAY, LAST_DAY, pageStart } from './log-pages.ts';
@@ -26,7 +26,6 @@ import type { NightGameInfo } from '#lib/nights-csv.ts';
 import type { GameSource } from '#lib/csv.ts';
 import { onShelf } from './shelf.ts';
 
-export type Actor = { id: string; role: Role };
 export type Result<T = undefined> = { ok: true; value: T } | { ok: false; error: string };
 export type NightInput = { name: string; nightOn: string; startsAt: string | null; hostId: string | null } & NightAbout;
 
@@ -62,10 +61,6 @@ export function parseNightForm(form: FormData): Result<NightInput> {
 }
 
 /** A member who can take part (D79): not waiting to be let in, not suspended. */
-async function isMember(db: DB, groupId: string, userId: string): Promise<boolean> {
-	return (await one(db, `SELECT 1 AS x FROM memberships m WHERE m.group_id = ?1 AND m.user_id = ?2 AND ${fullMember()}`, groupId, userId)) != null;
-}
-
 /** Whether this person may plan nights in the group, by the group's `nights_by` setting. */
 export async function canPlanNights(db: DB, groupId: string, role: Role): Promise<boolean> {
 	const row = await one<{ nights_by: string }>(db, 'SELECT nights_by FROM groups WHERE id = ?1', groupId);
@@ -118,7 +113,7 @@ export function nightAboutRead(db: DB, groupId: string, nightId: string): Read<N
 /** Plans a night; whoever plans it is marked going. */
 export async function createNight(db: DB, groupId: string, actor: Actor, input: NightInput, now = Date.now()): Promise<Result<string>> {
 	if (!(await canPlanNights(db, groupId, actor.role))) return no('In this group, only the owner and co-admins plan game nights.');
-	if (input.hostId && !(await isMember(db, groupId, input.hostId))) return no('Pick a host from the group, or “somewhere else”.');
+	if (input.hostId && !(await isFullMember(db, groupId, input.hostId))) return no('Pick a host from the group, or “somewhere else”.');
 	const id = crypto.randomUUID();
 	await db.batch([
 		stmt(
@@ -148,7 +143,7 @@ export async function updateNight(db: DB, groupId: string, actor: Actor, nightId
 	if (!night) return no('That night is gone. Reload the page.');
 	if (!canChangeNight(actor, { createdBy: night.created_by })) return no('Only whoever planned the night and co-admins can change it.');
 	// The night's own host stays possible, whatever their standing now; a new one has to be able to take part (D79).
-	if (input.hostId && input.hostId !== night.host_id && !(await isMember(db, groupId, input.hostId))) return no('Pick a host from the group, or “somewhere else”.');
+	if (input.hostId && input.hostId !== night.host_id && !(await isFullMember(db, groupId, input.hostId))) return no('Pick a host from the group, or “somewhere else”.');
 	const moved = input.nightOn !== night.night_on;
 	// Its plays were played at the night, so they move with it (D70); a play can't be dated after today.
 	const hasPlays = moved && (await one(db, 'SELECT 1 AS x FROM plays WHERE night_id = ?1 AND +group_id = ?2 LIMIT 1', nightId, groupId)) != null;
@@ -197,7 +192,7 @@ export async function setGoing(db: DB, groupId: string, actor: Actor, nightId: s
 	if (!night) return no('That night is gone. Reload the page.');
 	if (nightIsOver(night.night_on, now)) return no(OVER);
 	if (userId !== actor.id && !canChangeNight(actor, { createdBy: night.created_by })) return no('Only whoever planned the night and co-admins can answer for someone else.');
-	if (!(await isMember(db, groupId, userId))) return no('That person isn’t in this group.');
+	if (!(await isFullMember(db, groupId, userId))) return no('That person isn’t in this group.');
 	// Updated in place, so a "came" mark on the row (D67) survives a change of answer.
 	await db.batch([
 		stmt(db, 'UPDATE night_people SET going = ?3 WHERE night_id = ?1 AND user_id = ?2', nightId, userId, going ? 1 : 0),
@@ -341,13 +336,23 @@ export async function removeNightGuest(db: DB, groupId: string, nightId: string,
 	return done;
 }
 
-async function goingMember(db: DB, nightId: string, userId: string): Promise<boolean> {
-	return (await one(db, 'SELECT 1 AS x FROM night_people WHERE night_id = ?1 AND user_id = ?2 AND going = 1', nightId, userId)) != null;
+/** Going to the night and a full member of the group (D79), as anyone picked to bring a game must be. */
+async function goingMember(db: DB, groupId: string, nightId: string, userId: string): Promise<boolean> {
+	return (
+		(await one(
+			db,
+			`SELECT 1 AS x FROM night_people WHERE night_id = ?1 AND user_id = ?2 AND going = 1
+			 AND EXISTS (SELECT 1 FROM memberships m WHERE m.group_id = ?3 AND m.user_id = ?2 AND ${fullMember()})`,
+			nightId,
+			userId,
+			groupId
+		)) != null
+	);
 }
 
 /** Who may add to the bring list: anyone going, plus whoever planned the night and co-admins. */
-async function mayAddGames(db: DB, actor: Actor, nightId: string, createdBy: string | null): Promise<boolean> {
-	return canChangeNight(actor, { createdBy }) || (await goingMember(db, nightId, actor.id));
+async function mayAddGames(db: DB, groupId: string, actor: Actor, nightId: string, createdBy: string | null): Promise<boolean> {
+	return canChangeNight(actor, { createdBy }) || (await goingMember(db, groupId, nightId, actor.id));
 }
 
 /** Puts a going member's copy on the bring list (D38: anyone going may; that member can take it off). */
@@ -397,7 +402,7 @@ export async function bringOther(db: DB, groupId: string, actor: Actor, nightId:
 	const night = await nightRow(db, groupId, nightId);
 	if (!night) return no('That night is gone. Reload the page.');
 	if (nightIsOver(night.night_on, now)) return no(OVER);
-	if (!(await mayAddGames(db, actor, nightId, night.created_by))) return no('Mark yourself going to add games to the night.');
+	if (!(await mayAddGames(db, groupId, actor, nightId, night.created_by))) return no('Mark yourself going to add games to the night.');
 	const title = input.title.replace(/\s+/g, ' ').trim();
 	if (!title || title.length > 120 || /\p{C}/u.test(title)) return no('Type the game’s name, up to 120 characters.');
 
@@ -405,7 +410,7 @@ export async function bringOther(db: DB, groupId: string, actor: Actor, nightId:
 	let guestName: string | null = null;
 	if (input.bringer.startsWith('m:')) {
 		broughtBy = input.bringer.slice(2);
-		if (!(await goingMember(db, nightId, broughtBy))) return no('Pick who’s bringing it from the people going.');
+		if (!(await goingMember(db, groupId, nightId, broughtBy))) return no('Pick who’s bringing it from the people going.');
 	} else if (input.bringer.startsWith('g:')) {
 		const name = input.bringer.slice(2);
 		guestName = (await guestsOf(db, nightId)).find((g) => g === name) ?? null;

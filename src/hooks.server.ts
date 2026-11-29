@@ -10,10 +10,7 @@ import { groupThemeFor } from '#lib/server/group-admin.ts';
 import { getAppearance } from '#lib/server/appearance.ts';
 import { ADMIN_COOKIE, verifyAdminCookie } from '#lib/server/admin.ts';
 import { linkPreview } from '#lib/server/preview-image.ts';
-import { demoPreview, previewHtml, previewMeta, signInPreview } from '#lib/link-preview.ts';
-
-const escapeHtml = (s: string) =>
-	s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
+import { demoPreview, escapeHtml, previewHtml, previewMeta, signInPreview } from '#lib/link-preview.ts';
 
 function configErrorPage(errors: string[]): Response {
 	const items = errors.map((e) => `<li>${escapeHtml(e)}</li>`).join('');
@@ -93,6 +90,9 @@ export const handle: Handle = async ({ event, resolve }) => {
 				)
 			: '';
 	const response = await resolve(event, {
+		// The Latin face of the font too: otherwise found only once the stylesheet is in, so a first visit
+		// drew its condensed titles in a fallback and moved them when it arrived (D90).
+		preload: (file) => file.type === 'js' || file.type === 'css' || (file.type === 'font' && file.filename.endsWith('/archivo-latin-standard-normal.woff2')),
 		transformPageChunk: ({ html }) => {
 			const themed = html.replace('%bp.theme%', theme);
 			return previewTags ? themed.replace('</head>', `${previewTags}</head>`) : themed;

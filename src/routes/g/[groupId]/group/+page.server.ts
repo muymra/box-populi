@@ -22,9 +22,9 @@ import {
 	setCoAdmin,
 	setGroupTheme,
 	transferOwnership,
-	type Actor,
 	type AdminResult
 } from '#lib/server/group-admin.ts';
+import type { Actor } from '#lib/server/permissions.ts';
 import { known, one, readAll, rowsOf, type DB } from '#lib/server/db.ts';
 import { setNightPlanners } from '#lib/server/nights.ts';
 import { formatSignInCode, makeSignInCode, memberReachRead, mergeMember, recoveryTools } from '#lib/server/recovery.ts';
@@ -154,8 +154,8 @@ async function act(
 ): Promise<AdminResult> {
 	const db = getDb();
 	const { groupId } = event.params;
-	const access = await requireRole(event, db, groupId, min, opts);
-	return run(db, groupId, { id: event.locals.user!.id, role: access.role }, await event.request.formData());
+	const { actor } = await requireRole(event, db, groupId, min, opts);
+	return run(db, groupId, actor, await event.request.formData());
 }
 
 const target = (form: FormData) => String(form.get('userId') ?? '');
@@ -215,9 +215,9 @@ export const actions: Actions = {
 	signInCode: async (event) => {
 		const db = getDb();
 		const { groupId } = event.params;
-		const access = await requireRole(event, db, groupId, 'admin');
+		const { actor } = await requireRole(event, db, groupId, 'admin');
 		const userId = target(await event.request.formData());
-		const made = await makeSignInCode(db, groupId, { id: event.locals.user!.id, role: access.role }, userId, Date.now());
+		const made = await makeSignInCode(db, groupId, actor, userId, Date.now());
 		if (!made.ok) return fail(400, { memberError: made.error });
 		event.setHeaders({ 'cache-control': 'no-store' });
 		return { signInCode: { userId, name: made.name, code: formatSignInCode(made.code), expiresAt: made.expiresAt } };
@@ -234,9 +234,9 @@ export const actions: Actions = {
 	guestPlays: async (event) => {
 		const db = getDb();
 		const { groupId } = event.params;
-		const access = await requireRole(event, db, groupId, 'admin');
+		const { actor } = await requireRole(event, db, groupId, 'admin');
 		const form = await event.request.formData();
-		const result = await linkGuestPlays(db, groupId, { id: event.locals.user!.id, role: access.role }, {
+		const result = await linkGuestPlays(db, groupId, actor, {
 			userId: target(form),
 			names: form.getAll('name').map(String),
 			playIds: form.getAll('play').map(String),
@@ -302,14 +302,13 @@ export const actions: Actions = {
 	},
 
 	delete: async (event) => {
+		const db = getDb();
+		const { groupId } = event.params;
 		// The owner can delete a suspended group (TECH.md "Authorization").
-		const name = (await one<{ name: string }>(getDb(), 'SELECT name FROM groups WHERE id = ?1', event.params.groupId))?.name ?? '';
-		const result = await act(event, 'owner', (db, id, actor, form) => deleteGroup(db, id, actor, form.get('confirmName')), {
-			allowSuspended: true,
-			allowArchived: true
-		});
+		const { actor, group } = await requireRole(event, db, groupId, 'owner', { allowSuspended: true, allowArchived: true });
+		const result = await deleteGroup(db, groupId, actor, (await event.request.formData()).get('confirmName'));
 		if (!result.ok) return fail(400, { deleteError: result.error });
 		// Your account says it's done, by name, since the group is gone from every list.
-		redirect(303, `/me?deleted=${encodeURIComponent(name)}`);
+		redirect(303, `/me?deleted=${encodeURIComponent(group.name)}`);
 	}
 };

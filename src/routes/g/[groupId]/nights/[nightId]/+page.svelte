@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { plural } from '#lib/words.ts';
 	import { profileHref } from '#lib/profiles.svelte.ts';
 	import { announce } from '#lib/announce.svelte.ts';
 	// One game night (PRD "Game night"): when and where, who's going, the bring list, suggestions of
@@ -21,7 +22,7 @@
 	import { cachedCatalog, fetchCatalog } from '#lib/catalog/client.ts';
 	import { normalize } from '#lib/catalog/normalize.ts';
 	import { playerColor } from '#lib/catalog/colors.ts';
-	import { addedCounts, expansionsAdding } from '#lib/catalog/extensions.ts';
+	import { addedCounts, expansionsAdding, ownersText } from '#lib/catalog/extensions.ts';
 	import { DEFAULT_FILTERS, filterGames } from '#lib/catalog/filter.ts';
 	import { formatPlayerRange } from '#lib/catalog/players.ts';
 	import { formatPlaytime } from '#lib/catalog/buckets.ts';
@@ -91,8 +92,8 @@
 	function withLine(g: CatalogGame): string | null {
 		if (!onHand) return null;
 		const whose = (e: CatalogGame) => {
-			const names = [...new Set(e.copies.map((c) => c.ownerId))].flatMap((id) => (memberById.has(id) ? [`${memberById.get(id)!.name}’s`] : []));
-			return names.length ? ` (${names.length <= 2 ? names.join(' or ') : `${names[0]} or ${names.length - 1} others`})` : '';
+			const names = [...new Set(e.copies.map((c) => c.ownerId))].flatMap((id) => memberById.get(id)?.name ?? []);
+			return names.length ? ` (${ownersText(names)})` : '';
 		};
 		return addedCounts(g, expansionsAdding(g, onHand), (id) => memberById.get(id)?.name ?? 'Someone', whose)?.line ?? null;
 	}
@@ -162,7 +163,6 @@
 	let logGame = $state<number | null>(null);
 	let logged = $state(false);
 
-	const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 	// After the night (D67): who came (anyone in a play on it, then whoever was marked, or who said
 	// they'd go), what got played and who won, and what was brought but not played.
 	const played = $derived(nightPlayers(data.plays));

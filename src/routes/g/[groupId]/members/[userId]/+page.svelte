@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { plural } from '#lib/words.ts';
 	// A member's profile (D61): who they are at this table, read against the person looking ("You and
 	// Bram": plays together, who wins, nights both went to), then games you both love and their games
 	// here you haven't played, with their own record and wants beside it. Your own profile swaps the
@@ -23,7 +24,6 @@
 	const theirs = $derived(data.viewer ? colorBeside(s.colorIndex, data.viewer.colorIndex).fill : fill(s.colorIndex));
 	const byId = $derived(new Map(data.members.map((m) => [m.id, m])));
 	const ROLE = { owner: 'Owner', admin: 'Co-admin', member: 'Member' } as const;
-	const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
 	const joined = $derived(new Date(s.joinedAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }));
 	const day = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });

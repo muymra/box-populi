@@ -37,7 +37,7 @@ export const load: LayoutServerLoad = async (event) => {
 		// Names and colours for "who's here" in the start player modal, which has to open without the catalog.
 		members: membersRead(db, access.group.id),
 		// The switcher in the top bar (PRD "Groups and codes").
-		groups: access.role && user ? myGroupsRead(db, user.id) : known([]),
+		groups: access.role && user ? myGroupsRead(db, user.id, { counts: false }) : known([]),
 		// The viewer's own Play soon list (D64), for the shelf's "My Play soon" filter. Never anyone else's.
 		myPlaySoon: access.role && user ? myPlaySoonRead(db, user.id, Date.now(), event.locals.config.playSoon) : known([]),
 		...nightReads(db, access.group.id, { from: day(-1) }),

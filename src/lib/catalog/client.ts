@@ -1,38 +1,47 @@
 // Browser-side catalog loading. The endpoint sends `Cache-Control: no-cache` with an ETag, so the
 // browser revalidates every time and gets a cheap 304 when nothing changed.
-import type { CatalogPayload } from './types.ts';
+import type { CatalogMarks, CatalogPayload } from './types.ts';
+
+type Kept = { catalog: CatalogPayload; catalogTag: string | null; marks: CatalogMarks; marksTag: string | null; payload: CatalogPayload };
 
 // The last catalog loaded for each group, kept in memory for the life of the tab, so coming back to
 // the shelf from a game draws it at once (and at the same length) while it revalidates. Browser
 // only: on the server a module-level cache would be shared between requests.
-const cache = new Map<string, { payload: CatalogPayload; etag: string | null }>();
+const cache = new Map<string, Kept>();
 
 export function cachedCatalog(groupId: string): CatalogPayload | null {
 	return cache.get(groupId)?.payload ?? null;
 }
 
-/** The message is for people; `status` is the HTTP status. */
-export class CatalogError extends Error {
-	constructor(readonly status: number) {
-		super("Couldn't load the shelf.");
-	}
+/** The catalog's games with when each was last played and who loves it, from the group's marks. */
+export function withMarks(catalog: CatalogPayload, marks: CatalogMarks): CatalogPayload {
+	return { ...catalog, games: catalog.games.map((g) => ({ ...g, lastPlayed: marks.played[g.id] ?? null, favouredBy: marks.favourites[g.id] ?? [] })) };
 }
 
-export async function fetchCatalog(groupId: string, fetchFn: typeof fetch = fetch): Promise<CatalogPayload> {
-	const response = await fetchFn(`/api/g/${encodeURIComponent(groupId)}/catalog`);
-	if (!response.ok) {
+/**
+ * The group's catalog with its marks added (D90): two requests side by side, each with its own ETag, so
+ * a play or a heart downloads only the marks again. When neither changed, the same object as last time
+ * comes back, which tells a page nothing changed (D65).
+ */
+export async function fetchCatalog(groupId: string, fetchFn: typeof fetch = (input, init) => fetch(input, init)): Promise<CatalogPayload> {
+	const base = `/api/g/${encodeURIComponent(groupId)}`;
+	const [catalogResponse, marksResponse] = await Promise.all([fetchFn(`${base}/catalog`), fetchFn(`${base}/marks`)]);
+	for (const response of [catalogResponse, marksResponse]) {
+		if (response.ok) continue;
 		// Signed out, removed from the group, or the group is gone: forget what this tab was shown.
 		if (response.status === 401 || response.status === 403 || response.status === 404) cache.delete(groupId);
-		throw new CatalogError(response.status);
+		throw new Error("Couldn't load the shelf.");
 	}
-	// The browser answers an unchanged catalog from its own cache as a 200 with the same ETag. Handing
-	// back the copy already in memory skips parsing it again, and the same object tells pages nothing
-	// changed (D65).
-	const etag = response.headers.get('etag');
+	// The browser answers an unchanged response from its own cache as a 200 with the same ETag. Keeping
+	// the copy already in memory skips parsing it again.
 	const kept = cache.get(groupId);
-	if (kept && etag != null && kept.etag === etag) return kept.payload;
-	const payload: CatalogPayload = await response.json();
-	if (typeof window !== 'undefined') cache.set(groupId, { payload, etag });
+	const catalogTag = catalogResponse.headers.get('etag');
+	const marksTag = marksResponse.headers.get('etag');
+	const catalog: CatalogPayload = kept && catalogTag != null && kept.catalogTag === catalogTag ? kept.catalog : await catalogResponse.json();
+	const marks: CatalogMarks = kept && marksTag != null && kept.marksTag === marksTag ? kept.marks : await marksResponse.json();
+	if (kept && catalog === kept.catalog && marks === kept.marks) return kept.payload;
+	const payload = withMarks(catalog, marks);
+	if (typeof window !== 'undefined') cache.set(groupId, { catalog, catalogTag, marks, marksTag, payload });
 	return payload;
 }
 

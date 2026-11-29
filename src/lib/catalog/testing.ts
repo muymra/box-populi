@@ -26,7 +26,6 @@ export function game(overrides: Partial<CatalogGame> & { name?: string } = {}): 
 		minPlaytime: 30,
 		maxPlaytime: 60,
 		weight: 2.5,
-		usersRated: 100,
 		mechanics: [],
 		categories: [],
 		isExpansion: false,

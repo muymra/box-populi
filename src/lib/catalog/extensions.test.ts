@@ -1,6 +1,6 @@
 // Expansions that change how many can play (STATUS item 30).
 import { describe, expect, it } from 'vitest';
-import { expansionsOnHand, extensionName, extensionNames, fitsPlayers, fitsWith, mostPlayers, playerExtensions, rangeWith, widenedText, expansionsAdding, expansionRanges, addedCounts } from './extensions.ts';
+import { expansionsOnHand, extensionName, fitsPlayers, fitsWith, mostPlayers, playerExtensions, rangeWith, widenedText, expansionsAdding, expansionRanges, addedCounts, ownersText } from './extensions.ts';
 import { DEFAULT_FILTERS, filterGames, shelfExtensions, widenedFor, type Filters } from './filter.ts';
 import { assignBands, fitsBand, isCopyAtHand, misfits, needsSplit, roomIsBig, seededRng, splitFillers, SPREAD_BANDS } from './pick.ts';
 import { maskFromCounts } from './players.ts';
@@ -177,7 +177,6 @@ describe('the counts shown with expansions (D74)', () => {
 		expect(expansionsAdding(catan, all)).toEqual([extension, solo, half]); // Seafarers adds nothing
 		expect(expansionRanges([extension])).toBe('5–6');
 		expect(expansionRanges([extension, solo, half])).toBe('5–6, 1–4, up to 8'); // BGG's own, a zero left unknown
-		expect(extensionNames('CATAN', [extension, solo])).toBe('the 5-6 Player Extension and the Solo Pack');
 	});
 });
 
@@ -266,5 +265,14 @@ describe('a night’s suggestions (item 55)', () => {
 		const seven = (n: Night) => filterGames([cosmic], f({ players: 7, availableOnly: false }), members, { onHand: nightExpansions(n, [cosmic], members) });
 		expect(seven(night(['u1', 'u3']))).toEqual([cosmic]);
 		expect(seven(night(['u1', 'u2']))).toEqual([]);
+	});
+});
+
+describe('ownersText', () => {
+	it('names two owners, then counts the rest, the same on Play tonight and a night', () => {
+		expect(ownersText(['Ada'])).toBe('Ada’s');
+		expect(ownersText(['Ada', 'Dewi'])).toBe('Ada’s or Dewi’s');
+		expect(ownersText(['Ada', 'Dewi', 'Bram'])).toBe('Ada’s, Dewi’s or 1 other');
+		expect(ownersText(['Ada', 'Dewi', 'Bram', 'Cy'])).toBe('Ada’s, Dewi’s or 2 others');
 	});
 });

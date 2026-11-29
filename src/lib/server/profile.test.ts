@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createTestDb } from './testing/d1.ts';
 import { readAll, run } from './db.ts';
-import { assembleNightsBeen, assemblePlaySoon, assembleProfileGames, assembleWants, profileReads, setOwnMark } from './profile.ts';
+import { assembleNightsBeen, assemblePlaySoon, assembleProfileGames, assembleWants, profileReads, setOwnMark, viewerPlayed } from './profile.ts';
 import { gameVisibleInGroup } from './games.ts';
 import { playOutcomesRead } from './plays.ts';
 import { setCopyHidden } from './hiding.ts';
@@ -34,12 +34,13 @@ beforeEach(async () => {
 async function profile(subject: string, viewer: string | null, group = 'g1') {
 	const r = await readAll(db, { ...profileReads(db, group, subject, viewer, TODAY, NOW, DEFAULT_PLAY_SOON), plays: playOutcomesRead(db, group, { withUser: subject }) });
 	const played = new Set(r.plays.flatMap((p) => (p.nightId ? [p.nightId] : [])));
-	const viewerPlayed = viewer && viewer !== subject ? new Set(r.viewerPlayNights.map((n) => n.night_id)) : played;
+	const viewerHere = viewerPlayed(r.viewerPlays);
+	const viewerNights = viewer && viewer !== subject ? viewerHere.nights : played;
 	return {
 		membership: r.membership,
-		games: assembleProfileGames(r.gameRows, r.copyRows, r.corrections),
+		games: assembleProfileGames(r.gameRows, r.copyRows, r.corrections, viewerHere.games),
 		wants: assembleWants(r.wantRows, r.corrections),
-		nights: r.membership ? assembleNightsBeen(r.nightRows, r.membership.joined_at, played, viewerPlayed) : [],
+		nights: r.membership ? assembleNightsBeen(r.nightRows, r.membership.joined_at, played, viewerNights) : [],
 		playSoon: assemblePlaySoon(r.playSoonRows, DEFAULT_PLAY_SOON)
 	};
 }

@@ -214,7 +214,8 @@
 		moreOpen = moreCount > 0 && !matchMedia('(max-width: 759px)').matches;
 		try {
 			const fresh = await fetchCatalog(data.group.id);
-			if (fresh.version !== payload?.version) payload = fresh;
+			// The same object when neither the catalog nor its marks changed (D65, D90).
+			if (fresh !== payload) payload = fresh;
 			restoreScroll();
 		} catch (e) {
 			// A shelf already on screen stays there (a dropped connection at the table), unless the
@@ -251,14 +252,20 @@
 		window.scrollTo({ top: y, behavior: 'instant' });
 	}
 
-	// The URL follows the filters, so a filtered shelf can be shared in the group chat.
-	let syncTimer: ReturnType<typeof setTimeout> | undefined;
+	// A new filter starts the shelf from the top; the first run keeps a length put back from history.
+	// Before the page draws (`.pre`): after it, a shelf scrolled hundreds of games down drew them all
+	// for the new filter first, then took them away again.
 	let lastQs: string | null = null;
-	$effect(() => {
+	$effect.pre(() => {
 		const qs = serializeFilters(filters).toString();
-		// A new filter starts the shelf from the top; the first run keeps a length put back from history.
 		if (lastQs != null && qs !== lastQs) limit = PAGE_SIZE;
 		lastQs = qs;
+	});
+
+	// The URL follows the filters, so a filtered shelf can be shared in the group chat.
+	let syncTimer: ReturnType<typeof setTimeout> | undefined;
+	$effect(() => {
+		const qs = serializeFilters(filters).toString();
 		clearTimeout(syncTimer);
 		syncTimer = setTimeout(() => {
 			const search = qs ? `?${qs}` : '';

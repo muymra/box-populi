@@ -3,6 +3,7 @@
 import { expansionsOnHand, type OnHand } from './catalog/extensions.ts';
 import { isCopyAtHand } from './catalog/pick.ts';
 import type { CatalogGame } from './catalog/types.ts';
+import { andList } from './words.ts';
 
 /** `came`: who came, checked after the night (D67); null until someone does. */
 export type NightPerson = { userId: string | null; guestName: string | null; going: boolean; came: boolean | null };
@@ -140,7 +141,7 @@ export function playOutcome(play: RecapPlay, name: (p: { userId: string | null; 
 	const places = play.players.map((p) => p.place);
 	const winners = play.players.filter((p) => p.place === 1 && places.some((q) => q != null && q > 1)).map(name);
 	if (!winners.length) return '';
-	return `${winners.length > 1 ? `${winners.slice(0, -1).join(', ')} and ${winners.at(-1)}` : winners[0]} won`;
+	return `${andList(winners)} won`;
 }
 
 /**

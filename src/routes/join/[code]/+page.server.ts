@@ -8,7 +8,7 @@ import { openFrontDoor } from '#lib/server/front-door.ts';
 import { hideEverythingStatements } from '#lib/server/hiding.ts';
 import { one } from '#lib/server/db.ts';
 import { normalizeCode } from '#lib/server/codes.ts';
-import { cleanPin, frontDoorMembers, signInWithPin } from '#lib/server/pins.ts';
+import { choosePin, cleanPin, frontDoorMembers, signInWithPin } from '#lib/server/pins.ts';
 import { cleanSignInCode, redeemSignInCode } from '#lib/server/recovery.ts';
 import { LIMITS, type Limit } from '#lib/server/ratelimit.ts';
 import { setSessionCookie } from '#lib/server/cookies.ts';
@@ -93,6 +93,9 @@ export const actions: Actions = {
 		if (refusal) return fail(403, { ...values, error: REFUSALS[refusal] });
 
 		if (locals.user) {
+			// Already in: nothing to join. Hiding their games here goes through the Add page, which a
+			// suspended member can't use (D79), so this form doesn't do it for them either.
+			if (await isMember(db, target.id, locals.user.id)) redirect(303, `/g/${target.id}`);
 			// Someone who already has games can keep them all off this group's shelf until they pick (D66).
 			const after = form.get('hideMine') === '1' ? hideEverythingStatements(db, target.id, locals.user.id, now) : [];
 			await joinGroup(db, { groupId: target.id, userId: locals.user.id, now, after });
@@ -101,9 +104,9 @@ export const actions: Actions = {
 
 		const displayName = cleanDisplayName(values.displayName);
 		if (!displayName) return fail(400, { ...values, error: 'Add your name as the group will see it, up to 40 characters.' });
-		const pin = cleanPin(form.get('pin'));
-		if (!pin) return fail(400, { ...values, error: 'Pick a PIN of six digits. With it you can get back in on any device.' });
-		const person = await newPersonStatements(db, displayName, now, locals.config.sessionDays, pin);
+		const chosen = choosePin(form.get('pin'));
+		if (!chosen.ok) return fail(400, { ...values, error: chosen.error });
+		const person = await newPersonStatements(db, displayName, now, locals.config.sessionDays, chosen.pin);
 		await joinGroup(db, { groupId: target.id, userId: person.person.id, now, before: person.statements });
 		setSessionCookie(cookies, url, person.sessionToken, locals.config.sessionDays);
 		redirect(303, `/g/${target.id}`);

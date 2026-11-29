@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { typedNameMatches } from '#lib/words.ts';
 	import { announce } from '#lib/announce.svelte.ts';
 	import { APP_VERSION, CHANGELOG_URL } from '#lib/project.ts';
 	import { onMount, untrack } from 'svelte';
@@ -81,7 +82,6 @@
 	// The delete button waits for the typed name once the page is running; without JavaScript the server checks it.
 	let hydrated = $state(false);
 	onMount(() => (hydrated = true));
-	const sameName = (typed: string, name: string) => typed.replace(/\s+/g, ' ').trim().toLocaleLowerCase() === name.toLocaleLowerCase();
 
 	type SortKey = 'lastActive' | 'members' | 'copies' | 'createdAt' | 'name';
 	const SORTS: Array<[SortKey, string]> = [
@@ -392,7 +392,7 @@
 											</label>
 											{#if failed}<p class="banner error" role="alert">{failed.error}</p>{/if}
 											<div class="wbtns">
-												<button class="btn small danger" disabled={hydrated && !sameName(typedName, g.name)}>Delete {g.name} for good</button>{@render cancel()}
+												<button class="btn small danger" disabled={hydrated && !typedNameMatches(typedName, g.name)}>Delete {g.name} for good</button>{@render cancel()}
 											</div>
 										</form>
 									{/if}

@@ -348,6 +348,8 @@ const statements = [
 	"UPDATE copies SET lent_to_user_id = NULL WHERE lent_to_user_id LIKE 'sbx-%';",
 	"DELETE FROM sessions WHERE user_id LIKE 'sbx-%';",
 	"DELETE FROM personal_links WHERE user_id LIKE 'sbx-%';",
+	// A suspension kept when someone left (D90) points at the group and the person.
+	`DELETE FROM kept_suspensions WHERE group_id = '${GROUP}' OR user_id LIKE 'sbx-%' OR suspended_by LIKE 'sbx-%';`,
 	`DELETE FROM memberships WHERE group_id = '${GROUP}' OR user_id LIKE 'sbx-%';`,
 	// The kept standings and catalog (D82) point at the group, so they go before it does.
 	`DELETE FROM plays_cache WHERE group_id = '${GROUP}';`,
@@ -359,7 +361,8 @@ const statements = [
 	insert('personal_links', links.map((l) => ({ user_id: l.id, token_hash: l.hash, created_at: NOW }))),
 	// New members wait to be let in here (D79), so the waiting list and banners show.
 	// A chat link (D78), an example address, so its card and buttons show.
-	`INSERT INTO groups (id, name, code, is_demo, catalog_version, created_at, probation, chat_url) VALUES ('${GROUP}', 'Sandbox', 'SNDBX', 0, ${NOW}, ${NOW - 200 * DAY}, 1, 'https://chat.whatsapp.com/SandboxExample');`,
+	// The marks' version too (D90), so a browser never keeps last played and favourites from before a reseed.
+	`INSERT INTO groups (id, name, code, is_demo, catalog_version, marks_version, created_at, probation, chat_url) VALUES ('${GROUP}', 'Sandbox', 'SNDBX', 0, ${NOW}, ${NOW}, ${NOW - 200 * DAY}, 1, 'https://chat.whatsapp.com/SandboxExample');`,
 	// Joined in list order, so the player colours follow it.
 	// Lena joined four days ago and waits to be let in; Bram suspended Ivo ten days ago (D79).
 	insert(

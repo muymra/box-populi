@@ -15,12 +15,12 @@ export const actions: Actions = {
 	default: async (event) => {
 		const db = getDb();
 		const { groupId } = event.params;
-		const access = await requireRole(event, db, groupId, 'member');
+		const { actor } = await requireRole(event, db, groupId, 'member');
 		const form = await event.request.formData();
 		const parsed = parseNightForm(form);
 		const entered = Object.fromEntries([...form.entries()].map(([k, v]) => [k, String(v)]));
 		if (!parsed.ok) return fail(400, { error: parsed.error, entered });
-		const created = await createNight(db, groupId, { id: event.locals.user!.id, role: access.role }, parsed.value);
+		const created = await createNight(db, groupId, actor, parsed.value);
 		if (!created.ok) return fail(403, { error: created.error, entered });
 		redirect(303, `/g/${groupId}/nights/${created.value}`);
 	}

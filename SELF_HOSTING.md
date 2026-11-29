@@ -180,7 +180,7 @@ docker compose up -d --build
 
 The rest of `.env` holds the same settings as step 4, which explains each one. To change one later, edit `.env` and run `docker compose up -d` (see "Changing settings").
 
-Caddy, the second service in `compose.yaml`, gets an HTTPS certificate for `DOMAIN` and forwards to the app. HTTPS isn't optional: sign-in cookies are marked Secure, and the app takes requests as https unless a proxy says otherwise. If you already run a reverse proxy, drop the `caddy` service, publish the app's port 3000, and have your proxy send `X-Forwarded-For` (the app reads it for rate limits).
+Caddy, the second service in `compose.yaml`, gets an HTTPS certificate for `DOMAIN`, compresses responses and forwards to the app. HTTPS isn't optional: sign-in cookies are marked Secure, and the app takes requests as https unless a proxy says otherwise. If you already run a reverse proxy, drop the `caddy` service, publish the app's port 3000, and have your proxy send `X-Forwarded-For` (the app reads it for rate limits) and compress responses: the app on Node compresses only its static files, and a group's shelf data is several times larger uncompressed.
 
 - **Upgrading:** `git pull && docker compose up -d --build`. New migrations run when the app starts.
 - **Backups:** copy a consistent snapshot of the database out of the volume:

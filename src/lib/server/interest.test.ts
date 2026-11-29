@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createTestDb } from './testing/d1.ts';
 import { all, deletePersonStatements, readAll, run } from './db.ts';
-import { loadCatalog } from './catalog.ts';
+import { marksJson } from './catalog.ts';
+import type { CatalogMarks } from '#lib/catalog/types.ts';
 import { DEFAULT_PLAY_SOON } from './instance.ts';
 import { GAME_PLAY_SOON_SQL, GROUP_PLAY_SOON_SQL, NIGHT_PLAY_SOON_SQL, gamePlaySoonRead, groupPlaySoonRead, myPlaySoonRead, nightPlaySoonRead, playSoonOfPeople, setFavourite, setPlaySoon } from './interest.ts';
 import { queryPlan } from './testing/plan.ts';
@@ -35,23 +36,32 @@ beforeEach(async () => {
 const mine = async (who: string, now = NOW) => (await readAll(db, { m: myPlaySoonRead(db, who, now, DEFAULT_PLAY_SOON) })).m.map((m) => m.gameId).sort();
 
 describe('favourites (D63)', () => {
-	it('hearts only games on the group’s shelf, and the catalog shows them for its members only', async () => {
+	const marksVersion = async () => (await all<{ v: number }>(db, `SELECT marks_version AS v FROM groups WHERE id = 'g1'`))[0].v;
+	const marks = async () => JSON.parse(await marksJson(db, 'g1', await marksVersion())) as CatalogMarks;
+
+	it('hearts only games on the group’s shelf, and the marks show them for its members only', async () => {
 		expect(await setFavourite(db, 'g1', 'ada', 1, true, NOW)).toBe(true);
 		expect(await setFavourite(db, 'g1', 'ada', 1, true, NOW)).toBe(true);
 		expect(await setFavourite(db, 'g1', 'cy', 1, true, NOW)).toBe(true);
 		expect(await setFavourite(db, 'g1', 'ada', 7, true, NOW)).toBe(false); // not on g1's shelf
 		await run(db, `INSERT INTO favourites (user_id, game_id, added_at) VALUES ('out', 1, 0)`); // someone outside g1
-		const catalog = await loadCatalog(db, 'g1', 1);
-		expect(catalog.games.find((g) => g.id === 1)?.favouredBy?.sort()).toEqual(['ada', 'cy']);
-		expect(catalog.games.find((g) => g.id === 2)?.favouredBy).toEqual([]);
+		expect((await marks()).favourites[1].sort()).toEqual(['ada', 'cy']);
+		expect((await marks()).favourites[2]).toBeUndefined();
 		await setFavourite(db, 'g1', 'ada', 1, false, NOW);
-		expect((await loadCatalog(db, 'g1', 1)).games.find((g) => g.id === 1)?.favouredBy).toEqual(['cy']);
+		expect((await marks()).favourites[1]).toEqual(['cy']);
 	});
 
-	it('bumps the catalog of the person’s groups', async () => {
-		const before = (await all<{ v: number }>(db, `SELECT catalog_version AS v FROM groups WHERE id = 'g1'`))[0].v;
+	it('moves the marks of the person’s groups, and leaves their catalogs (D90)', async () => {
+		const catalog = async () => (await all<{ v: number }>(db, `SELECT catalog_version AS v FROM groups WHERE id = 'g1'`))[0].v;
+		const before = { marks: await marksVersion(), catalog: await catalog() };
 		await setFavourite(db, 'g1', 'ada', 1, true, NOW);
-		expect((await all<{ v: number }>(db, `SELECT catalog_version AS v FROM groups WHERE id = 'g1'`))[0].v).toBe(before + 1);
+		expect(await marksVersion()).toBe(before.marks + 1);
+		expect(await catalog()).toBe(before.catalog);
+		// Kept under its version: read back without counting, counted again after a change.
+		const kept = await marksJson(db, 'g1', await marksVersion());
+		expect(await marksJson(db, 'g1', await marksVersion())).toBe(kept);
+		await setFavourite(db, 'g1', 'cy', 1, true, NOW);
+		expect(JSON.parse(await marksJson(db, 'g1', await marksVersion())).favourites[1].sort()).toEqual(['ada', 'cy']);
 	});
 });
 

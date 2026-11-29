@@ -324,6 +324,7 @@ const statements = [
 	"DELETE FROM wishlist WHERE user_id LIKE 'demo-%';",
 	"DELETE FROM game_links WHERE group_id = 'demo';",
 	"DELETE FROM games WHERE created_by LIKE 'demo-%' AND id >= 9000000;",
+	"DELETE FROM kept_suspensions WHERE group_id = 'demo';",
 	"DELETE FROM memberships WHERE group_id = 'demo';",
 	// The kept standings and catalog (D82) point at the group, so they go before it does.
 	"DELETE FROM plays_cache WHERE group_id = 'demo';",
@@ -333,7 +334,7 @@ const statements = [
 	insert('users', members.map((m) => ({ id: m.id, name: m.name, created_at: NOW }))),
 	// The catalog version is when this file was made, so every reseed is a new version: the catalog's ETag and
 	// its in-memory copy (D65) would otherwise keep serving the demo from before a reseed.
-	`INSERT INTO groups (id, name, code, is_demo, catalog_version, created_at) VALUES ('demo', 'Demo game group', 'DEMO0', 1, ${Date.now()}, ${NOW});`,
+	`INSERT INTO groups (id, name, code, is_demo, catalog_version, marks_version, created_at) VALUES ('demo', 'Demo game group', 'DEMO0', 1, ${Date.now()}, ${Date.now()}, ${NOW});`,
 	insert('memberships', members.map((m) => ({ group_id: 'demo', user_id: m.id, role: m.role, joined_at: NOW, last_seen_at: NOW - m.seen * DAY }))),
 	insert('games', [...games, ...wanted].map((g) => ({ ...GAME_DEFAULTS, ...g }))),
 	insert('copies', copies),

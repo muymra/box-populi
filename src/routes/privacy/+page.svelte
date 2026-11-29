@@ -37,7 +37,7 @@
 		<li>A link to a group's chat, if its owner or a co-admin adds one. Only the group's members see it.</li>
 		<li>
 			In a group that asks new members to wait to be let in, that you're waiting and since when; the group's members see it. If the owner or a co-admin
-			suspends you in a group, when, by whom and their note, if they leave one; the note is shown to you alone and deleted when you're reinstated.
+			suspends you in a group, when, by whom and their note, if they leave one; the note is shown to you alone and deleted when you're reinstated. If you leave a group while suspended, the suspension is kept and applies again if you rejoin; deleting your account deletes it.
 		</li>
 		<li>
 			Plays logged in a group: the game, the date, who played, and places or scores. That includes the names of guests at

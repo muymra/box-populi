@@ -4,6 +4,7 @@
 import { sha256Hex } from './identity.ts';
 import { all, deleteGroupStatements, one, run, stmt, type DB } from './db.ts';
 import { signInCodeStatement } from './recovery.ts';
+import { typedNameMatches } from '#lib/words.ts';
 
 export const ADMIN_COOKIE = 'bp_admin';
 
@@ -209,8 +210,7 @@ export async function adminDeleteGroup(db: DB, groupId: string, typedName: unkno
 	if (!group) return { ok: false, error: 'That group no longer exists.' };
 	if (group.is_demo) return { ok: false, error: 'The demo group can’t be deleted from here.' };
 	if (group.suspended_at == null) return { ok: false, error: 'Suspend the group first; then it can be deleted for good.' };
-	const typed = typeof typedName === 'string' ? typedName.replace(/\s+/g, ' ').trim() : '';
-	if (typed.toLocaleLowerCase() !== group.name.toLocaleLowerCase()) {
+	if (!typedNameMatches(typedName, group.name)) {
 		return { ok: false, error: 'Type the group’s name exactly as it’s shown to delete it.' };
 	}
 	await db.batch([logStatement(db, 'delete_group', groupId, group.name, reason, now), ...deleteGroupStatements(db, groupId)]);
