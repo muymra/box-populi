@@ -137,7 +137,7 @@
 			<div class="inline">
 				<button type="button" class="link-button" onclick={() => (chosen = new Set(newItems.map((i) => i.bggId)))}>Tick all</button>
 				<button type="button" class="link-button" onclick={() => (chosen = new Set())}>Untick all</button>
-				<button type="button" class="link-button" onclick={() => { status = 'idle'; items = []; missing = []; }}>Use another username</button>
+				<button type="button" class="link-button" disabled={status === 'adding'} onclick={() => { status = 'idle'; items = []; missing = []; }}>Use another username</button>
 			</div>
 		</div>
 		{#if items.length === 0}
@@ -187,7 +187,7 @@
 		<form class="lookup" onsubmit={lookUp}>
 			<label>
 				Your BoardGameGeek username
-				<input class="field" bind:value={username} required maxlength="40" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="e.g. meeple_mia" />
+				<input class="field" bind:value={username} readonly={status === 'looking' || status === 'preparing'} required maxlength="40" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="e.g. meeple_mia" />
 			</label>
 			<button class="btn primary" disabled={status === 'looking' || status === 'preparing' || !username.trim()}>
 				{status === 'looking' || status === 'preparing' ? 'Looking…' : 'Find my games'}

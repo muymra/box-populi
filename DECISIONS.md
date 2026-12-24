@@ -746,3 +746,23 @@ Carlo asked for a full audit: security, performance, fewer resources and calls, 
 6. Not built: loading PlayForm, the dice and Who goes first only when opened, and `refreshAll: false` on the game page's toggles (Carlo's default: skip for now).
 
 **Revisit if:** the denylist turns out to refuse PINs people reasonably pick, the Caddy assumption (a weak ETag passes `encode` untouched) fails on a real Docker host, or the walk falls back often on a live instance (`wrangler d1 insights` would show the gather query again).
+
+## D91. Fixes from the 2026-12-24 audit (2026-12-24)
+
+Carlo asked for a full audit four weeks after D90, with no feature work in between. Four reviews ran in parallel: security, server logic (which D90 hadn't targeted), the browser, and cost with docs. The CHANGELOG lists what changed. The choices behind it:
+
+- **Pages under a group are keyed on the group** (`{#key data.group.id}` in the group layout). SvelteKit reuses a page's component when only the group id in the address changes, so its state carried over. Keying in one place covers every page, where resetting each page's state would miss the next one added.
+- **The marks' version is `marks_version` plus `catalog_version`.** Favourites now follow the shelf (D66), so hiding a game has to move them. Both counters only go up, so the sum needs no migration or trigger. A shelf change makes the marks count again too, about 3,500 rows beside the catalog's 11,300.
+- **A failed BGG refresh waits an hour**, not ten minutes: finding a big group's games can cost 19,000 rows, and a BGG token that stopped working would otherwise pay that all day.
+- **Only security updates to dependencies.** Vite, fast-xml-parser, ws and wrangler moved; SvelteKit, Svelte and the adapters stayed, for the reasons in STATUS.md "Known issues".
+
+**Trade-offs accepted:** switching groups draws the page afresh, so a filter set in one group doesn't carry to the next.
+
+Carlo then took the default on each of the audit's four questions ("defaults", 2026-12-24):
+
+- **A typed-in game is edited or merged only by a full member of every group that uses it** (`usedElsewhere` in `standing.ts`): on a shelf through someone else's copy, in a play, or on a night's bring list. This narrows D54 and D57. Checking only for groups where the person waits or is suspended would have left a way round, by leaving the group first. Wikidata games keep D54's rule: unrelated groups hold the same ones, so nobody could correct them. The game page says why the edit form is missing, without naming the group.
+- **Changing a PIN ends the sign-in link and an unused sign-in code** (extends D90). Setting the first PIN ends neither.
+- **Only a play logged after a Play soon mark clears it** (amends D64), dated no earlier than the day before the mark in UTC, because an evening in the Americas is the next day there.
+- **Chosen chips get an edge, `--mark-line`**, the theme's yellow moved toward black (light) or white (dark) until it's 3:1 on every page colour. Chips in the dark label strip keep the plain yellow edge.
+
+**Trade-offs accepted:** a group's owner can't correct a typed-in game whose holder is also in another group with it; the holder can. Someone who logged plays of their own typed-in game in a group they've left can't edit it any more. Yesterday's game logged after marking it today clears the mark.

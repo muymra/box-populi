@@ -139,8 +139,9 @@ export const load: PageServerLoad = async (event) => {
 							: null
 					: null,
 			joinedAt: reach.get(m.id)?.joinedAt ?? 0,
-			// Only an entry in this group alone can take another's things in a merge (D65).
-			onlyHere: (reach.get(m.id)?.groups ?? 0) === 1
+			// Only an entry in this group alone can take another's things in a merge (D65). For those who can
+			// merge: whether someone is in another group too is nobody else's business.
+			onlyHere: actor != null && actor.role !== 'member' && (reach.get(m.id)?.groups ?? 0) === 1
 		}))
 	};
 };

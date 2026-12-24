@@ -39,7 +39,7 @@
 		text
 			.split(/\r?\n/)
 			.map((l) => l.trim())
-			.filter((l) => l && !l.startsWith('#'))
+			.filter((l) => l && !/^#(\s|$)/.test(l))
 	);
 	const chosen = $derived(rows.map((r, i) => ({ r, i })).filter(({ r, i }) => include[i] && !addedRows[i] && r.status !== 'error' && r.status !== 'owned'));
 
@@ -170,7 +170,7 @@
 	{:else if phase === 'preview' || phase === 'adding'}
 		<p class="summary">
 			<strong class="num">{rows.length}</strong> lines checked. Untick anything you don't want.
-			<button type="button" class="link-button" onclick={reset}>Start over</button>
+			<button type="button" class="link-button" disabled={phase === 'adding'} onclick={reset}>Start over</button>
 		</p>
 		<ul class="rows">
 			{#each rows as row, i (i)}

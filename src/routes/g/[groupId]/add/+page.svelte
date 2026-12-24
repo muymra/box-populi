@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { applyAction, enhance, type SubmitFunction } from '$app/forms';
+	import { onDestroy } from 'svelte';
 	import Search from '@lucide/svelte/icons/search';
 	import Check from '@lucide/svelte/icons/check';
 	import Gift from '@lucide/svelte/icons/gift';
@@ -36,6 +37,11 @@
 	let rowError = $state<Record<number, string>>({});
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	let controller: AbortController | undefined;
+	// Leaving the page asks for nothing more.
+	onDestroy(() => {
+		clearTimeout(timer);
+		controller?.abort();
+	});
 
 	const bggOn = $derived(data.source === 'bgg');
 	// Search goes to BGG while it's on, otherwise to Wikidata (public-sources mode), or nowhere.

@@ -79,7 +79,10 @@ describe('your games as a CSV', () => {
 		const line = ['Quiet Orchard', rangeText(orchard.minPlayers, orchard.maxPlayers), rangeText(orchard.minPlaytime, orchard.maxPlaytime)].join('\t');
 		expect(parseListLine(line)).toEqual({ title: 'Quiet Orchard', minPlayers: 1, maxPlayers: 1, minPlaytime: 20, maxPlaytime: 20 });
 		expect(parseListLine('Ember Tavern\t2-4\t30-60')).toMatchObject({ minPlayers: 2, maxPlayers: 4, minPlaytime: 30, maxPlaytime: 60 });
-		expect(rangeText(null, 6)).toBe('6');
+		// Half-known ranges come back half known, defused by the CSV's leading apostrophe or not.
+		expect(rangeText(null, 6)).toBe('-6');
+		expect(rangeText(2, null)).toBe('2+');
+		expect(parseListLine(`Half\t2+\t'-90`)).toEqual({ title: 'Half', minPlayers: 2, maxPlayers: null, minPlaytime: null, maxPlaytime: 90 });
 		expect(rangeText(null, null)).toBeNull();
 	});
 });

@@ -60,7 +60,7 @@ export function headToHead(plays: readonly Played[], viewerId: string, subjectId
 		const theyWin = isWin(them.place, places);
 		if (youWin) out.youWon += 1;
 		if (theyWin) out.theyWon += 1;
-		if (!youWin && !theyWin && places.some((p) => p === 1)) out.othersWon += 1;
+		if (!youWin && !theyWin && places.some((p) => isWin(p, places))) out.othersWon += 1;
 	}
 	return out;
 }

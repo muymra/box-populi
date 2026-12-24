@@ -25,11 +25,11 @@ export type YourGame = {
 
 export const GAMES_CSV_COLUMNS = ['game', 'players', 'minutes', 'list', 'year', 'game_data_from', 'bgg_id', 'wikidata_id', 'added', 'lent_to', 'note', 'players_with_expansions'];
 
-/** "2-4", "2" or empty, as "Paste a list" reads it. */
+/** "2-4", "2", "2+" (no most given), "-4" (no fewest given) or empty, as "Paste a list" reads it. */
 export function rangeText(lo: number | null, hi: number | null): string | null {
-	const from = lo ?? hi;
-	if (from == null) return null;
-	return hi == null || hi === from ? String(from) : `${from}-${hi}`;
+	if (lo == null) return hi == null ? null : `-${hi}`;
+	if (hi == null) return `${lo}+`;
+	return hi === lo ? String(lo) : `${lo}-${hi}`;
 }
 
 const LIST_ORDER: Record<YourGame['list'], number> = { shelf: 0, wishlist: 1, favourite: 2, 'play soon': 3, hidden: 4 };

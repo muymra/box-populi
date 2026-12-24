@@ -54,12 +54,12 @@
 	const host = $derived(night.hostId ? memberById.get(night.hostId) : undefined);
 	const list = $derived(bringList(night, memberIds));
 	const byBringer = $derived.by(() => {
-		const groups = new Map<string, { label: string; id: string | null; color: string | null; games: typeof list }>();
+		const groups = new Map<string, { key: string; label: string; id: string | null; color: string | null; games: typeof list }>();
 		for (const g of list) {
 			const key = g.guestName ? `g:${g.guestName}` : `m:${g.broughtBy}`;
 			const m = g.broughtBy ? memberById.get(g.broughtBy) : undefined;
 			const label = g.guestName ?? m?.name ?? 'a former member';
-			const entry = groups.get(key) ?? { label, id: m?.id ?? null, color: m ? playerColor(m.colorIndex).fill : null, games: [] };
+			const entry = groups.get(key) ?? { key, label, id: m?.id ?? null, color: m ? playerColor(m.colorIndex).fill : null, games: [] };
 			entry.games = [...entry.games, g];
 			groups.set(key, entry);
 		}
@@ -478,7 +478,7 @@
 				<p>{bringSummary}</p>
 			</div>
 		</div>
-		{#each byBringer as b (b.label)}
+		{#each byBringer as b (b.key)}
 			<div class="form-row" role="group" aria-label="What {b.label} brings">
 				<div class="form-label">
 					<span class="form-q bringer"><span class="dot" class:guest={!b.color} style:background={b.color}></span>{#if b.id}<a href={profileHref(b.id)}>{b.label}</a>{:else}{b.label}{/if}</span>
@@ -820,7 +820,7 @@
 	}
 	.answer button[aria-pressed='true'] {
 		background: var(--mark);
-		border-color: var(--mark);
+		border-color: var(--mark-line);
 		color: var(--mark-ink);
 	}
 	.people {
@@ -856,7 +856,7 @@
 	}
 	.person.going {
 		background: var(--mark);
-		border-color: var(--mark);
+		border-color: var(--mark-line);
 		color: var(--mark-ink);
 	}
 	.person.no {
@@ -973,7 +973,7 @@
 	}
 	.here[aria-pressed='true'] {
 		background: var(--mark);
-		border-color: var(--mark);
+		border-color: var(--mark-line);
 		color: var(--mark-ink);
 	}
 	/* A form panel is a grid of its own rows, not the sections' spaced stack. */

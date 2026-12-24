@@ -3,6 +3,7 @@
 // find items by title, one to read their claims. Only items with a BGG id (P2339) count as
 // board games; that's about 4,800 of them.
 import { all, stmt, type DB } from './db.ts';
+import { bumpCatalogForGames } from './catalog.ts';
 import { buildSearchText, normalize } from '#lib/catalog/normalize.ts';
 import type { InstanceConfig } from './instance.ts';
 
@@ -190,7 +191,7 @@ export function getWikidataClient(config: InstanceConfig, userAgent: string): Wi
 	return config.bggMode === 'off' && config.gameSource === 'wikidata' ? new LiveWikidataClient(userAgent) : null;
 }
 
-type CachedRow = { id: number; bgg_id: number | null; wikidata_id: string | null; source: string; edited_at: number | null };
+type CachedRow = { id: number; bgg_id: number | null; wikidata_id: string | null; source: string; edited_at: number | null; name: string; search_text: string; year: number | null; min_players: number | null; max_players: number | null };
 
 /**
  * Stores Wikidata games in the games cache so they can be added like any other, and returns
@@ -208,7 +209,7 @@ export async function cacheWikidataGames(db: DB, found: WikidataGame[], now: num
 	const bPlaceholders = bggIds.map((_, i) => `?${qids.length + i + 1}`).join(', ') || 'NULL';
 	const existing = await all<CachedRow>(
 		db,
-		`SELECT id, bgg_id, wikidata_id, source, edited_at FROM games WHERE wikidata_id IN (${qPlaceholders}) OR bgg_id IN (${bPlaceholders})`,
+		`SELECT id, bgg_id, wikidata_id, source, edited_at, name, search_text, year, min_players, max_players FROM games WHERE wikidata_id IN (${qPlaceholders}) OR bgg_id IN (${bPlaceholders})`,
 		...qids,
 		...bggIds
 	);
@@ -216,6 +217,7 @@ export async function cacheWikidataGames(db: DB, found: WikidataGame[], now: num
 	// An item that shares a BGG id with another only links to that item's row; it never inserts a
 	// second row (bgg_id is unique) or rewrites the row's name and Wikidata id.
 	const inserting = new Set<number>(); // BGG ids a new row in this batch already takes
+	const changed = new Set<number>(); // stored games whose details move, which the shelves with them show
 	const statements = games.flatMap((g) => {
 		const own = existing.find((r) => r.wikidata_id === g.wikidataId);
 		const row = own ?? existing.find((r) => g.bggId != null && r.bgg_id === g.bggId);
@@ -242,6 +244,7 @@ export async function cacheWikidataGames(db: DB, found: WikidataGame[], now: num
 		// Only when something differs (D82): every search rewrote each hit's row and its Wikidata index
 		// entry, about 40 rows written a search, against the free plan's 100,000 a day.
 		if (row.source === 'wikidata' && row.edited_at == null && (own || row.wikidata_id == null)) {
+			if (row.name !== g.name || row.search_text !== searchText || row.year !== g.year || row.min_players !== g.minPlayers || row.max_players !== g.maxPlayers) changed.add(row.id);
 			return stmt(
 				db,
 				`UPDATE games SET wikidata_id = ?1, name = ?2, search_text = ?3, year = ?4, min_players = ?5, max_players = ?6, fetched_at = ?7
@@ -258,6 +261,7 @@ export async function cacheWikidataGames(db: DB, found: WikidataGame[], now: num
 		}
 		return stmt(db, 'UPDATE games SET wikidata_id = ?1 WHERE id = ?2 AND wikidata_id IS NULL', g.wikidataId, row.id);
 	});
+	if (changed.size) statements.push(bumpCatalogForGames(db, [...changed]));
 	await db.batch(statements);
 
 	// By Wikidata id first, then by BGG id for items that share a game with another item.

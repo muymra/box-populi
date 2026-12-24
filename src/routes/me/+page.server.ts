@@ -57,13 +57,13 @@ export const actions: Actions = {
 	},
 
 	// Setting or changing the PIN needs only this signed-in device, the way making a new sign-in link does (D47).
-	// A change signs out the other devices (D90).
+	// A change signs out the other devices (D90) and ends the sign-in link (D91).
 	setPin: async (event) => {
 		const user = requireUser(event);
 		const chosen = choosePin((await event.request.formData()).get('pin'));
 		if (!chosen.ok) return fail(400, { pinError: chosen.error });
-		const signedOut = await setPin(getDb(), user.id, chosen.pin, Date.now(), event.cookies.get(SESSION_COOKIE) ?? null);
-		return { pinSaved: true, signedOut };
+		const { signedOut, linkEnded } = await setPin(getDb(), user.id, chosen.pin, Date.now(), event.cookies.get(SESSION_COOKIE) ?? null);
+		return { pinSaved: true, signedOut, linkEnded };
 	},
 
 	newLink: async (event) => {

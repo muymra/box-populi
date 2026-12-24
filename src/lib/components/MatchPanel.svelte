@@ -46,7 +46,13 @@
 	let error = $state<string | null>(null);
 	let stopRequested = false;
 	// Leaving the page stops the lookups: each is a search on BGG, and what it found goes with the panel.
-	onDestroy(() => (stopRequested = true));
+	// Ends the wait between two games, so Stop doesn't have to sit out a minute.
+	let wake: (() => void) | undefined;
+	function stop() {
+		stopRequested = true;
+		wake?.();
+	}
+	onDestroy(stop);
 
 	const checked = $derived(games.filter((g) => found[g.gameId]));
 	const remaining = $derived(games.filter((g) => !found[g.gameId]));
@@ -55,7 +61,11 @@
 	const mergedCount = $derived(Object.values(merged).filter(Boolean).length);
 	const left = $derived(games.filter((g) => !merged[g.gameId]).length);
 
-	const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+	const sleep = (ms: number) =>
+		new Promise<void>((resolve) => {
+			const timer = setTimeout(resolve, ms);
+			wake = () => (clearTimeout(timer), resolve());
+		});
 	const post = (url: string, body: unknown) => fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
 
 	/** Looks up every game not looked up yet, one per request, waiting whenever BGG or the limit says so. */
@@ -165,7 +175,7 @@
 		<p class="count"><span class="num">Checked {progress.done} of {progress.total}…</span></p>
 		<progress class="progress" max={progress.total} value={progress.done} aria-label="Games looked up"></progress>
 		{#if waiting}<p class="banner">{waiting}</p>{/if}
-		<button type="button" class="link-button" onclick={() => (stopRequested = true)}>Stop and choose from what’s found</button>
+		<button type="button" class="link-button" onclick={stop}>Stop and choose from what’s found</button>
 	{:else if phase === 'review' || phase === 'saving'}
 		<p class="summary">
 			Matches for <strong class="num">{withMatches.length}</strong> of {checked.length} checked. Exact titles are ticked; tick any other match that's

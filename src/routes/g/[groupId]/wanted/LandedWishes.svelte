@@ -57,7 +57,8 @@
 		problem = null;
 		return async ({ result, update }) => {
 			if (result.type === 'success' && answer && row) answered = [...answered.filter((a) => a.item.id !== id), { item: row, at, answer }];
-			await update({ reset: false, navigate: false });
+			// On an error `update` would swap the page for the error page; the row says it instead.
+			if (result.type !== 'error') await update({ reset: false, navigate: false });
 			if (result.type === 'success') {
 				if (!answer) answered = answered.filter((a) => a.item.id !== id);
 				said = answer ? SAID[answer](row?.name ?? 'That game') : `${row?.name ?? 'That game'} is back.`;

@@ -156,7 +156,9 @@ describe('moving a night to another day (D70)', () => {
 		const v = await version();
 		expect((await updateNight(db, 'g1', bo, 'n1', cafe('2026-11-05'), NOW)).ok).toBe(true);
 		expect(await all(db, "SELECT played_on, night_id FROM plays WHERE id = 'p1'")).toEqual([{ played_on: '2026-11-05', night_id: 'n1' }]);
-		expect(await version()).toBeGreaterThan(v); // "last played" on the shelf follows
+		// "Last played" follows through the marks (D90); the catalog doesn't show it, so it isn't sent again.
+		expect(await version()).toBe(v);
+		expect(await all(db, "SELECT marks_version > 0 AS moved FROM groups WHERE id = 'g1'")).toEqual([{ moved: 1 }]);
 	});
 
 	it('won’t move a night with plays past today, and moves one without plays anywhere', async () => {

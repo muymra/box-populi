@@ -57,9 +57,9 @@
 				</form>
 				{#if form?.pinError}<p class="banner error" role="alert">{form.pinError}</p>{/if}
 				{#if form?.pinSaved}
-					<p class="muted" {@attach announce}>PIN saved.{form.signedOut ? ` Your other ${form.signedOut === 1 ? 'device is' : `${form.signedOut} devices are`} signed out.` : ''}</p>
+					<p class="muted" {@attach announce}>PIN saved.{form.signedOut ? ` Your other ${form.signedOut === 1 ? 'device is' : `${form.signedOut} devices are`} signed out.` : ''}{form.linkEnded ? ' Your old sign-in link no longer works.' : ''}</p>
 				{:else if data.pinSetAt}
-					<p class="muted">Set {new Date(data.pinSetAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })}. Six digits, not your bank card’s. Changing it signs out your other devices.</p>
+					<p class="muted">Set {new Date(data.pinSetAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })}. Six digits, not your bank card’s. Changing it signs out your other devices and ends your sign-in link.</p>
 				{:else}
 					<p class="muted">Not set yet. Without one, getting in on another device needs your sign-in link.</p>
 				{/if}

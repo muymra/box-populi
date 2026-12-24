@@ -6,7 +6,7 @@ import { loadCatalog } from './catalog.ts';
 import { addCopy, gameVisibleInGroup, removeCopy } from './games.ts';
 import { groupGameCount, groupGlances, joinGroup } from './groups.ts';
 import { gameCounts } from './group-admin.ts';
-import { gameOnShelf } from './plays.ts';
+import { gameOnShelf } from './shelf.ts';
 import { wantedGames } from './wishlist.ts';
 import { playSoonOfPeople, setFavourite } from './interest.ts';
 import { lendCopy } from './lending.ts';

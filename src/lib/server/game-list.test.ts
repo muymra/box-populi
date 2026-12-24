@@ -34,6 +34,7 @@ describe('reading a pasted list', () => {
 		expect(parseListLine('Ember Tavern | lots')).toEqual({ error: expect.stringMatching(/players/) });
 		expect(parseListLine('   ')).toEqual({ error: expect.stringMatching(/No title/) });
 		expect(splitList('a\n\n# comment\r\nb\n')).toEqual(['a', 'b']);
+		expect(splitList('#\n# note\n#Hashtag')).toEqual(['#Hashtag']);
 	});
 });
 
@@ -104,6 +105,11 @@ describe('adding a list', () => {
 		await matchLines(counted.db, 'g1', 'ada', lines, null, NOW);
 		// Their copies and the matches; a third asks which matches the group has, when any line matched (D82).
 		expect(counted.reset()).toBe(2);
+		// Every line found on Wikidata: stored together, two more reads and a batch.
+		const each = { search: async (q: string) => [{ wikidataId: `Q${q.replace(/\D/g, '')}00`, bggId: null, name: q, aliases: [], year: null, minPlayers: 2, maxPlayers: 4 }] };
+		const found = await matchLines(counted.db, 'g1', 'ada', lines, each, NOW);
+		expect(found.map((r) => r.status)).toEqual(lines.map(() => 'wikidata'));
+		expect(counted.reset()).toBe(5);
 		const items = Array.from({ length: ADD_CHUNK }, (_, i) => (i % 2 ? { gameId: 2 } : { line: `Typed ${i}` }));
 		expect(await addListItems(counted.db, 'g1', 'ada', items, NOW)).toEqual({ added: 14, skipped: 11 });
 		expect(counted.reset()).toBe(2);

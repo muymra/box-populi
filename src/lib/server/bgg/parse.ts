@@ -107,7 +107,9 @@ function playerMasks(item: Node) {
 
 export function parseThings(xml: string): BggThing[] {
 	const doc = parser.parse(xml);
-	return asArray(doc?.items?.item).map((item: Node): BggThing => {
+	// An empty <items/> means BGG has none of them; no <items> at all is a notice or an error page.
+	if (doc?.items === undefined) throw new Error('BGG answered without a list of games');
+	return asArray(doc.items?.item).map((item: Node): BggThing => {
 		const names = asArray(item.name);
 		const primary = names.find((n: Node) => attr(n, 'type') === 'primary') ?? names[0];
 		const links = asArray(item.link);

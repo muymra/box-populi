@@ -6,7 +6,10 @@
 
 	let { data, form }: PageProps = $props();
 	let sending = $state(false);
+	// Back from the next page can bring this one out of the browser's cache as it was left, button off.
 </script>
+
+<svelte:window onpageshow={(e) => { if (e.persisted) sending = false; }} />
 
 <svelte:head><title>Plan a game night · {data.group.name}</title></svelte:head>
 

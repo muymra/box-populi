@@ -72,11 +72,11 @@ describe('memberActions', () => {
 });
 
 describe('rename and code', () => {
-	it('lets admins rename with a valid name and bumps the catalog', async () => {
+	it('lets admins rename with a valid name, which the catalog doesn’t carry', async () => {
 		const before = await version();
 		expect(await renameGroup(db, 'g1', admin, '  Friday   Club ')).toEqual({ ok: true });
 		expect((await one<{ name: string }>(db, "SELECT name FROM groups WHERE id = 'g1'"))?.name).toBe('Friday Club');
-		expect(await version()).toBe((before ?? 0) + 1);
+		expect(await version()).toBe(before);
 		expect((await renameGroup(db, 'g1', admin, '')).ok).toBe(false);
 		expect((await renameGroup(db, 'g1', member, 'Mine now')).ok).toBe(false);
 	});

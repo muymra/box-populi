@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { announce } from '#lib/announce.svelte.ts';
 	// "Who's here" toggles plus guests typed in by name (PRD "Picker"). Used by the picker and the start
 	// player modal; both edit the same Table, so ticking someone in one shows in the other. Regulars come
 	// first; in a big group the rest fold behind "N more".
@@ -109,7 +108,8 @@
 		/>
 		<button type="button" class="btn" disabled={!guestName.trim()} onclick={addGuest}><UserRoundPlus size={18} aria-hidden="true" /> Add</button>
 	</div>
-	{#if guestNote}<p class="hint" {@attach announce}>{guestNote}</p>{/if}
+	<!-- Its own status region: inside a dialog the page's (announce.svelte.ts) is inert and goes unread. -->
+	<div role="status">{#if guestNote}<p class="hint">{guestNote}</p>{/if}</div>
 </div>
 
 <style>
@@ -143,7 +143,7 @@
 	}
 	.person[aria-pressed='true'] {
 		background: var(--mark);
-		border-color: var(--mark);
+		border-color: var(--mark-line);
 		color: var(--mark-ink);
 	}
 	/* A guest is at the table while listed, so the chip reads as ticked; no player colour, since those mean a member. */
@@ -151,7 +151,7 @@
 		cursor: default;
 		padding-right: 4px;
 		background: var(--mark);
-		border-color: var(--mark);
+		border-color: var(--mark-line);
 		color: var(--mark-ink);
 	}
 	/* Unfolds the rest of the group: dashed and quiet, so it doesn't read as a person. */

@@ -16,6 +16,7 @@
 	--label-field: #3a3835;
 	--mark: #e9b44c;
 	--mark-ink: #2b2a28;
+	--mark-line: #977531; /* the edge of a chosen chip, 3:1 on the page */
 	--danger: #a8321f;
 	--danger-soft: #f6e1dc;
 	--note: #fbf1d9;
@@ -87,6 +88,7 @@
 		--label-ink-2: #c7bfb3;
 		--label-line: #5b544a;
 		--label-field: #1f1b17;
+		--mark-line: #e9b44c;
 		--danger: #f08a75;
 		--danger-soft: #3a1f19;
 		--note: #33291a;
@@ -628,7 +630,7 @@ select.field {
 }
 .choice-chips > label:has(:checked) {
 	background: var(--mark);
-	border-color: var(--mark);
+	border-color: var(--mark-line);
 	color: var(--mark-ink);
 }
 .choice-chips > label:has(:focus-visible) {

@@ -3,7 +3,7 @@
 // collections, links or wishlists. Adding one needs a DECISIONS.md entry approved by Carlo.
 import { sha256Hex } from './identity.ts';
 import { all, deleteGroupStatements, one, run, stmt, type DB } from './db.ts';
-import { signInCodeStatement } from './recovery.ts';
+import { signInCodeStatement, sweepSignInCodes } from './recovery.ts';
 import { typedNameMatches } from '#lib/words.ts';
 
 export const ADMIN_COOKIE = 'bp_admin';
@@ -236,6 +236,6 @@ export async function ownerSignInCode(
 	const owner = await one<{ user_id: string }>(db, "SELECT user_id FROM memberships WHERE group_id = ?1 AND role = 'owner'", groupId);
 	if (!owner) return { ok: false, error: 'That group has no owner.' };
 	const made = await signInCodeStatement(db, { userId: owner.user_id, groupId, createdBy: null, now });
-	await db.batch([made.statement, logStatement(db, 'owner_sign_in_code', groupId, group.name, reason, now)]);
+	await db.batch([sweepSignInCodes(db, now), made.statement, logStatement(db, 'owner_sign_in_code', groupId, group.name, reason, now)]);
 	return { ok: true, code: made.code, expiresAt: made.expiresAt };
 }

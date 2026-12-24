@@ -257,7 +257,7 @@
 	.day:has(:checked) {
 		background: var(--mark);
 		color: var(--mark-ink);
-		box-shadow: none;
+		box-shadow: inset 0 0 0 1.5px var(--mark-line);
 	}
 	.day:has(:checked) .n {
 		font-weight: 750;

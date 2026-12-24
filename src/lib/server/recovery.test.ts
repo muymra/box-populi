@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createTestDb } from './testing/d1.ts';
 import { all, one, run } from './db.ts';
-import { sha256Hex } from './identity.ts';
+import { deletePerson, sha256Hex } from './identity.ts';
 import { cleanSignInCode, formatSignInCode, makeSignInCode, memberReach, mergeMember, recoveryTools, redeemSignInCode } from './recovery.ts';
 
 let db: ReturnType<typeof createTestDb>;
@@ -67,6 +67,41 @@ describe('sign-in codes', () => {
 		const late = await makeSignInCode(db, 'g1', owner, 'bo', NOW);
 		if (!late.ok) throw new Error(late.error);
 		expect(await redeemSignInCode(db, { groupId: 'g1', userId: 'bo', code: late.code, ip, now: NOW + 10 * 60_000 })).toEqual({ ok: false, reason: 'wrong' });
+	});
+});
+
+describe('a code nobody used', () => {
+	it('is deleted when the next code is made, for anyone', async () => {
+		await makeSignInCode(db, 'g1', owner, 'bo', NOW);
+		await makeSignInCode(db, 'g1', owner, 'cy', NOW + 10 * 60_000);
+		expect(await all(db, 'SELECT user_id FROM sign_in_codes')).toEqual([{ user_id: 'cy' }]);
+	});
+});
+
+describe('a borrower whose entry goes', () => {
+	const other = async () => (await one<{ v: number }>(db, `SELECT catalog_version AS v FROM groups WHERE id = 'g2'`))!.v;
+	beforeEach(async () => {
+		await run(db, `INSERT INTO games (id, name, search_text, is_manual) VALUES (9, 'Lent', 'lent', 1)`);
+		await run(db, `INSERT INTO copies (user_id, game_id, added_at, lent_to_user_id) VALUES ('di', 9, 0, 'bo')`); // Di is in g2 too, Bo isn't
+	});
+
+	it('moves the lender’s other groups’ catalogs, merged or deleted', async () => {
+		const v = await other();
+		expect(await mergeMember(db, 'g1', owner, { oldId: 'bo', newId: 'bo2' })).toEqual({ ok: true });
+		expect(await other()).toBe(v + 1);
+		expect(await deletePerson(db, 'bo2')).toEqual({ ok: true });
+		expect(await other()).toBe(v + 2);
+	});
+});
+
+describe('codes tried at another group’s door', () => {
+	it('don’t use up the person’s own tries', async () => {
+		for (let i = 0; i < 8; i++) {
+			expect(await redeemSignInCode(db, { groupId: 'g2', userId: 'bo', code: 'AAAAAAAA', ip: `198.51.100.${i}`, now: NOW + i })).toEqual({ ok: false, reason: 'wrong' });
+		}
+		const made = await makeSignInCode(db, 'g1', owner, 'bo', NOW);
+		if (!made.ok) throw new Error(made.error);
+		expect(await redeemSignInCode(db, { groupId: 'g1', userId: 'bo', code: made.code, ip, now: NOW + 9 })).toMatchObject({ ok: true });
 	});
 });
 

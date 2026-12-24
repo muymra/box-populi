@@ -40,6 +40,9 @@
 			suspends you in a group, when, by whom and their note, if they leave one; the note is shown to you alone and deleted when you're reinstated. If you leave a group while suspended, the suspension is kept and applies again if you rejoin; deleting your account deletes it.
 		</li>
 		<li>
+			When you last opened each group, to the hour, and the last day you did something there. The group's members see it.
+		</li>
+		<li>
 			Plays logged in a group: the game, the date, who played, and places or scores. That includes the names of guests at
 			the table who aren't members, as typed by whoever logged the play.
 		</li>
@@ -54,7 +57,8 @@
 		</li>
 		<li>
 			If your group's owner or a co-admin makes you a one-time sign-in code (or the host does, for a group's owner), its
-			fingerprint, until you use it or ten minutes pass.
+			fingerprint, until you use it. The code stops working after ten minutes, and an unused one is deleted when the next code
+			on this site is made.
 		</li>
 		<li>A cookie that keeps this device signed in. The server stores only a scrambled fingerprint of it, and the same for your sign-in link.</li>
 		<li>A cookie on your device with the group you had open last, so the app on your home screen opens there. The server doesn't keep it.</li>

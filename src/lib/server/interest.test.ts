@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createTestDb } from './testing/d1.ts';
 import { all, deletePersonStatements, readAll, run } from './db.ts';
-import { marksJson } from './catalog.ts';
+import { catalogJson, marksJson } from './catalog.ts';
 import type { CatalogMarks } from '#lib/catalog/types.ts';
 import { DEFAULT_PLAY_SOON } from './instance.ts';
 import { GAME_PLAY_SOON_SQL, GROUP_PLAY_SOON_SQL, NIGHT_PLAY_SOON_SQL, gamePlaySoonRead, groupPlaySoonRead, myPlaySoonRead, nightPlaySoonRead, playSoonOfPeople, setFavourite, setPlaySoon } from './interest.ts';
@@ -65,6 +65,22 @@ describe('favourites (D63)', () => {
 	});
 });
 
+describe('a catalog too long to keep (D82)', () => {
+	it('is built again, never served as the empty body kept in its place', async () => {
+		await run(db, `INSERT INTO catalog_cache (group_id, version, build, game_count, copy_count, member_counts, body) VALUES ('g1', 77, 'b', 6, 6, '{}', '')`);
+		expect(JSON.parse(await catalogJson(db, 'g1', 77, 'b')).games).toHaveLength(6);
+	});
+});
+
+describe('favourites and hidden games (D66)', () => {
+	it('leaves out hearts on games hidden from the group, or on another group’s shelf only', async () => {
+		await run(db, `INSERT INTO favourites (user_id, game_id, added_at) VALUES ('bo', 1, 0), ('bo', 2, 0), ('ada', 7, 0)`);
+		expect(Object.keys((JSON.parse(await marksJson(db, 'g1', 10)) as CatalogMarks).favourites)).toEqual(['1', '2']);
+		await run(db, `INSERT INTO hidden_copies (user_id, game_id, group_id, hidden_at) VALUES ('bo', 2, 'g1', 0)`);
+		expect(Object.keys((JSON.parse(await marksJson(db, 'g1', 11)) as CatalogMarks).favourites)).toEqual(['1']);
+	});
+});
+
 describe('Play soon (D64)', () => {
 	it('holds at most five games, and marking one again starts its eight weeks over', async () => {
 		for (const id of [1, 2, 3, 4, 5]) expect(await setPlaySoon(db, 'g1', 'ada', id, true, NOW, DEFAULT_PLAY_SOON)).toEqual({ ok: true });
@@ -98,22 +114,39 @@ describe('Play soon (D64)', () => {
 		expect(await all(db, `SELECT game_id FROM play_soon WHERE user_id = 'ada' AND game_id = 1`)).toEqual([]);
 	});
 
-	it('clears once a play with the person in it is logged, from the day it was marked', async () => {
+	it('clears once a play with the person in it is logged after the mark', async () => {
 		await setPlaySoon(db, 'g1', 'ada', 1, true, NOW, DEFAULT_PLAY_SOON);
 		await setPlaySoon(db, 'g1', 'ada', 2, true, NOW, DEFAULT_PLAY_SOON);
 		await setPlaySoon(db, 'g1', 'ada', 3, true, NOW, DEFAULT_PLAY_SOON);
 		await run(
 			db,
 			`INSERT INTO plays (id, group_id, game_id, played_on, created_at) VALUES
-			 ('p1', 'g1', 1, '2026-11-12', 0), ('p2', 'g1', 2, '2026-11-01', 0), ('p3', 'g1', 3, '2026-11-12', 0)`
+			 ('p1', 'g1', 1, '2026-11-12', ?1), ('p2', 'g1', 2, '2026-11-01', ?1), ('p3', 'g1', 3, '2026-11-12', ?1)`,
+			NOW + 3 * DAY
 		);
 		await run(
 			db,
 			`INSERT INTO play_players (play_id, seat, user_id, guest_name) VALUES
 			 ('p1', 0, 'ada', NULL), ('p2', 0, 'ada', NULL), ('p3', 0, 'bo', NULL), ('p3', 1, NULL, 'Ada')`
 		);
-		// Game 1: played with Ada after she marked it. Game 2: played before. Game 3: played without her (a guest with her name isn't her).
+		// Game 1: played with Ada after she marked it. Game 2: an old play, logged late. Game 3: played without her (a guest with her name isn't her).
 		expect(await mine('ada', NOW + 4 * DAY)).toEqual([2, 3]);
+	});
+
+	it('keeps a mark made after playing the same day, and clears one by a play dated the day before in UTC (D91)', async () => {
+		// 01:00 UTC on the 11th is the evening of the 10th in the Americas.
+		const marked = Date.parse('2026-11-11T01:00:00Z');
+		await setPlaySoon(db, 'g1', 'ada', 1, true, marked, DEFAULT_PLAY_SOON);
+		await setPlaySoon(db, 'g1', 'ada', 2, true, marked, DEFAULT_PLAY_SOON);
+		await run(
+			db,
+			`INSERT INTO plays (id, group_id, game_id, played_on, created_at) VALUES
+			 ('before', 'g1', 1, '2026-11-11', ?1), ('evening', 'g1', 2, '2026-11-10', ?2)`,
+			marked - 60_000,
+			marked + 2 * 3_600_000
+		);
+		await run(db, `INSERT INTO play_players (play_id, seat, user_id) VALUES ('before', 0, 'ada'), ('evening', 0, 'ada')`);
+		expect(await mine('ada', marked + DAY)).toEqual([1]);
 	});
 
 	it('clears the day after a night its person was going to with the game on the bring list', async () => {
@@ -215,7 +248,7 @@ describe('Play soon on the Wanted tab (D83)', () => {
 		await mark('ada', 7, NOW); // only on g2's shelf
 		await mark('bo', 4, NOW - PLAY_SOON_MS - DAY); // ran out
 		await mark('cy', 5, NOW - 5 * DAY);
-		await run(db, `INSERT INTO plays (id, group_id, game_id, played_on, created_at) VALUES ('p5', 'g1', 5, '2026-11-08', 0)`);
+		await run(db, `INSERT INTO plays (id, group_id, game_id, played_on, created_at) VALUES ('p5', 'g1', 5, '2026-11-08', ?1)`, NOW - DAY);
 		await run(db, `INSERT INTO play_players (play_id, seat, user_id, guest_name) VALUES ('p5', 0, 'cy', NULL)`); // played since
 		const rows = await shelf('ada');
 		expect(rows.map((r) => [r.id, r.marks, r.mine])).toEqual([

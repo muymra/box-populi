@@ -4,7 +4,7 @@ import { all, known, mapRead, one, readAll, rowOf, rowsOf, stmt, type DB, type R
 import { can, type Actor } from './permissions.ts';
 import { fullMember, isFullMember } from './standing.ts';
 import { aroundNightStatements, aroundStatements, dayAt } from './away.ts';
-import { GAME_COLUMNS, bumpCatalogForGroup, toCatalogGame } from './catalog.ts';
+import { GAME_COLUMNS, toCatalogGame } from './catalog.ts';
 import { FIRST_DAY, LAST_DAY, pageStart } from './log-pages.ts';
 import { buildSearchText, normalize } from '#lib/catalog/normalize.ts';
 import { MAX_GUESTS, cleanGuestName } from '#lib/table/here.ts';
@@ -60,7 +60,6 @@ export function parseNightForm(form: FormData): Result<NightInput> {
 	return ok({ name, nightOn, startsAt, hostId, description, pictures });
 }
 
-/** A member who can take part (D79): not waiting to be let in, not suspended. */
 /** Whether this person may plan nights in the group, by the group's `nights_by` setting. */
 export async function canPlanNights(db: DB, groupId: string, role: Role): Promise<boolean> {
 	const row = await one<{ nights_by: string }>(db, 'SELECT nights_by FROM groups WHERE id = ?1', groupId);
@@ -163,7 +162,6 @@ export async function updateNight(db: DB, groupId: string, actor: Actor, nightId
 		...(hasPlays
 			? [
 					stmt(db, 'UPDATE plays SET played_on = ?1 WHERE night_id = ?2 AND +group_id = ?3', input.nightOn, nightId, groupId),
-					bumpCatalogForGroup(db, groupId),
 					// Its players were around on the night's new day (D86); a day earlier changes nothing.
 					...aroundNightStatements(db, groupId, nightId, input.nightOn, now)
 				]

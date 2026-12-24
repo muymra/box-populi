@@ -167,7 +167,9 @@ export async function marksJson(db: DB, groupId: string, version: number): Promi
 		// The group's favourites (D63), for the shelf filter, the sort and Play tonight.
 		favourites: rowsOf<{ game_id: number; user_id: string }>(
 			db,
-			'SELECT f.game_id, f.user_id FROM favourites f JOIN memberships m ON m.user_id = f.user_id AND m.group_id = ?1',
+			// Only for games on this group's shelf: a heart on one hidden from it, or held elsewhere, stays unseen (D66).
+			`SELECT f.game_id, f.user_id FROM favourites f JOIN memberships m ON m.user_id = f.user_id AND m.group_id = ?1
+			 WHERE f.game_id IN (SELECT game_id FROM group_copies WHERE group_id = ?1)`,
 			groupId
 		)
 	});
@@ -213,8 +215,9 @@ export async function catalogJson(db: DB, groupId: string, version: number, buil
 		version,
 		build
 	);
+	// An empty body is a catalog too long to keep (`storeCatalog`): built again, never served.
 	let json = stored?.body;
-	if (json == null) {
+	if (!json) {
 		const payload = await loadCatalog(db, groupId, version);
 		json = JSON.stringify(payload);
 		await storeCatalog(db, groupId, version, build, payload, json);
@@ -287,6 +290,19 @@ export function bumpCatalogForGames(db: DB, gameIds: number[]): D1PreparedStatem
 		 WHERE id IN (SELECT m.group_id FROM copies c JOIN memberships m ON m.user_id = c.user_id
 		              WHERE c.game_id IN (SELECT value FROM json_each(?1)))`,
 		JSON.stringify(gameIds)
+	);
+}
+
+/**
+ * Bumps every group of the people who lent `borrowerId` a copy. For when the borrower's entry goes: the
+ * loan ends or moves, and a lender's other groups show it too. Run it before the loans change.
+ */
+export function bumpCatalogForLenders(db: DB, borrowerId: string): D1PreparedStatement {
+	return stmt(
+		db,
+		`UPDATE groups SET catalog_version = catalog_version + 1
+		 WHERE id IN (SELECT m.group_id FROM copies c JOIN memberships m ON m.user_id = c.user_id WHERE c.lent_to_user_id = ?1)`,
+		borrowerId
 	);
 }
 

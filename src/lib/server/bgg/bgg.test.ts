@@ -82,6 +82,15 @@ describe('parseThings', () => {
 	});
 });
 
+describe('answers that aren’t a list of games', () => {
+	it('are refused, while an empty list means BGG has none of them', () => {
+		expect(parseThings('<?xml version="1.0"?><items termsofuse="x"></items>')).toEqual([]);
+		expect(parseThings('<items/>')).toEqual([]);
+		expect(() => parseThings('<message>Your request has been accepted</message>')).toThrow('without a list');
+		expect(() => parseThings('<html><body>Rate limit</body></html>')).toThrow('without a list');
+	});
+});
+
 describe('poll helpers', () => {
 	it('parses BGG summary text', () => {
 		expect(parseCountList('Best with 3–4 players')).toEqual([3, 4]);
@@ -176,6 +185,11 @@ describe('LiveBggClient slots and timeouts', () => {
 		}
 		expect(calls).toHaveLength(0);
 		expect(await nextAt()).toBe(NOW + MAX_SLOT_WAIT_MS + 1);
+	});
+
+	it('takes a 202 for games as busy, not as BGG having none of them', async () => {
+		const { live } = setup(() => Promise.resolve(new Response('<message>Accepted</message>', { status: 202 })));
+		expect(await live.things([1]).catch((e) => e)).toBeInstanceOf(BggBusyError);
 	});
 
 	it('sends a timeout signal with every request', async () => {

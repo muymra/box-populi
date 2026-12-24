@@ -37,6 +37,8 @@
 	let coin = $state<Coin | null>(null);
 	let flips = $state(0);
 	let history = $state<HistoryEntry[]>([]);
+	// Every other result ends in a no-break space, so the same one twice in a row is read out twice.
+	let odd = $state(false);
 
 	const total = $derived(diceTotal(dice));
 	const count = $derived(diceCount(counts));
@@ -64,12 +66,14 @@
 		rolls += 1;
 		rolledAt = dice.map((d, i) => (d.held ? (rolledAt[i] ?? 0) : rolls));
 		dice = rollDice(dice, randomInt);
+		odd = !odd;
 		history = pushHistory(history, { label: poolLabel(counts), values: dice.map((d) => d.value ?? 0), total: diceTotal(dice) ?? 0 });
 	}
 
 	function flip() {
 		coin = flipCoin(randomInt);
 		flips += 1;
+		odd = !odd;
 		history = pushHistory(history, { label: 'Coin', coin });
 	}
 </script>
@@ -148,7 +152,7 @@
 			{#if !history.length}<li class="none">Rolls and coin flips show here.</li>{/if}
 		</ol>
 	</section>
-	<p class="visually-hidden" role="status">{history[0] ? describeEntry(history[0]) : ''}</p>
+	<p class="visually-hidden" role="status">{history[0] ? describeEntry(history[0]) + (odd ? '\u00a0' : '') : ''}</p>
 </div>
 
 <style>
@@ -214,7 +218,7 @@
 	/* Kept: marigold, the chosen state (Marigold Means Chosen). */
 	.face[aria-pressed='true'] {
 		background: var(--mark);
-		border-color: var(--mark);
+		border-color: var(--mark-line);
 		color: var(--mark-ink);
 	}
 	.face.tumble {

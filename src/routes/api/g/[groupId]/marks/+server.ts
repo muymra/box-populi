@@ -12,7 +12,9 @@ export const GET: RequestHandler = async (event) => {
 	const db = getDb();
 	const { groupId } = event.params;
 	const { extras } = await readGroup(event, db, groupId);
-	const version = extras.marksVersion;
+	// The favourites follow the shelf (D66), so a change to either counts. Both counters only go up, so
+	// their sum is new whenever one of them moves.
+	const version = extras.marksVersion + extras.catalogVersion;
 	// Weak and compared without the W/, as the catalog's is (D82, D90).
 	const tag = `"${groupId}.m${version}.${build}"`;
 	const headers = { etag: `W/${tag}`, 'cache-control': 'private, no-cache', vary: 'cookie' };

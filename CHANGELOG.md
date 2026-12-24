@@ -4,6 +4,28 @@ Box Populi uses semantic versioning and stays at 0.x until Carlo calls a 1.0 (DE
 
 ## Unreleased
 
+**Upgrading:** no migrations and no new settings. Docker hosts with their own reverse proxy: publish the app's port as `127.0.0.1:3000:3000`, so nobody can reach it past the proxy and forge the address the rate limits use.
+
+- Switching to another group from its shelf, Group tab, Play tonight or Add page shows that group's own games and settings. The page kept the first group's: saving the Group tab's "away" or "new members" settings then wrote them into the second group.
+- A game night opens again when two people bringing games have the same name (a member and a guest, or two former members). The page failed for everyone.
+- Tapping "Log it" twice on a slow connection logs one play. If the connection drops, the form stays open with what you filled in; Paste a list, "which games to show" and the Wanted tab's answers keep their place too.
+- A typed-in game that another group also uses can be edited, or merged by "Find them on BoardGameGeek", only by someone who's a full member of every group with it. Someone waiting in, suspended from or gone from a group could change its typed-in games through another group. Wikidata games stay open to every group that has them.
+- Changing your PIN also ends your sign-in link and any unused sign-in code, so someone who learned the old PIN has no way back in. If you keep a link in a password manager, make a new one on Your account after changing the PIN.
+- A Play soon mark made after playing the game the same day stays: only a play logged after the mark clears it. A play on the evening of the mark clears it in the Americas too.
+- What you've chosen (people, times, answers, a day) has a darker edge in light themes, where the yellow alone was hard to tell from the page.
+- Smaller fixes: Stop ends the wait in "Find them on BoardGameGeek" at once; a corrected picture address shows without a reload; the player-count fold on a game's page stays closed once closed; the points field keeps its numbers after saving; the plan-a-night button works after going back; screen readers hear a repeated dice roll and notes about guests in Who goes first.
+- Hearts on games hidden from a group, or that only another group's shelf has, are no longer in the data the group's pages download. They were never shown, but a member could find them there.
+- Wrong sign-in codes typed at one group's door no longer lock a person's PIN in another group.
+- The Group tab's data says who is also in another group only to the owner and co-admins, who need it for merging.
+- When BoardGameGeek answers with a notice instead of games, imported games keep waiting for their details; before, they were marked as unknown to BGG. A 30-day refresh that fails is tried again after an hour, not a month later.
+- A shelf too large to keep in the database's cache loads again (it came back empty on every server but the one that built it).
+- Deleting or merging a member who had borrowed a game updates the lender's other groups. A game's new details from a Wikidata search show on shelves right away.
+- A drawn play no longer counts as "someone else won" on a profile.
+- "Your games" and Paste a list keep half-known ranges: "2+" is two or more, "-90" is up to 90. A title such as "#Hashtag" isn't skipped as a comment.
+- Moving a night or renaming a group no longer makes every member download the shelf again.
+- Unused sign-in codes are deleted when the next one is made. The privacy page says so, and that a group's members see when you were last there.
+- Dependencies: Vite, fast-xml-parser and ws updated for security advisories.
+
 ## 0.14.0 (2026-11-29)
 
 **Upgrading:** four migrations, `0029_suspension_kept.sql` to `0032_catalog_marks.sql` (a table, three columns, an index and triggers). On Cloudflare, note a Time Travel bookmark and export a backup first, then apply them before deploying (SELF_HOSTING.md "Upgrading"). Docker, Vercel and Netlify apply them on their first request. No new settings and no demo reseed. Docker hosts get compression from the updated `Caddyfile`.

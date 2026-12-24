@@ -47,7 +47,7 @@ export async function renameGroup(db: DB, groupId: string, actor: Actor, rawName
 	if (!can(actor.role, 'rename')) return refused;
 	const name = cleanGroupName(rawName);
 	if (!name) return { ok: false, error: 'Group names are 1 to 60 characters.' };
-	await db.batch([stmt(db, 'UPDATE groups SET name = ?1 WHERE id = ?2', name, groupId), bumpCatalogForGroup(db, groupId)]);
+	await run(db, 'UPDATE groups SET name = ?1 WHERE id = ?2', name, groupId);
 	return { ok: true };
 }
 

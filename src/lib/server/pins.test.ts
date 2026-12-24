@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createTestDb } from './testing/d1.ts';
-import { all, one } from './db.ts';
-import { createSession, newPersonStatements } from './identity.ts';
+import { all, one, run } from './db.ts';
+import { createSession, findPersonByLink, newPersonStatements, regeneratePersonalLink } from './identity.ts';
 import { createGroup, joinGroup } from './groups.ts';
 import { choosePin, cleanPin, frontDoorMembers, guessablePin, pinSetAt, setPin, signInWithPin } from './pins.ts';
 
@@ -109,12 +109,30 @@ describe('signing in with a PIN', () => {
 		await createSession(db, ids[0], NOW, 400);
 		const sessions = async (id: string) => (await all(db, 'SELECT id FROM sessions WHERE user_id = ?1', id)).length;
 		const before = await sessions(ids[0]);
-		expect(await setPin(db, ids[0], '135790', NOW + 5, here)).toBe(before - 1);
+		expect(await setPin(db, ids[0], '135790', NOW + 5, here)).toMatchObject({ signedOut: before - 1 });
 		expect(await sessions(ids[0])).toBe(1);
 		// Bram has no PIN yet: setting his first keeps every device he's signed in on.
 		await createSession(db, ids[1], NOW, 400);
 		const his = await sessions(ids[1]);
-		expect(await setPin(db, ids[1], '204816', NOW + 5)).toBe(0);
+		expect(await setPin(db, ids[1], '204816', NOW + 5)).toEqual({ signedOut: 0, linkEnded: false });
 		expect(await sessions(ids[1])).toBe(his);
+	});
+
+	it('ends the sign-in link and an unused code when a PIN is changed, and neither when the first is set (D91)', async () => {
+		const { ids } = await groupWith(['Ada', '482913'], ['Bram', null]);
+		const [adas, brams] = [await regeneratePersonalLink(db, ids[0], NOW, null), await regeneratePersonalLink(db, ids[1], NOW, null)];
+		for (const id of ids) await run(db, `INSERT INTO sign_in_codes (user_id, group_id, code_hash, expires_at) SELECT ?1, group_id, ?1, ?2 + 600000 FROM memberships WHERE user_id = ?1`, id, NOW);
+		const codes = async (id: string) => (await all(db, 'SELECT 1 FROM sign_in_codes WHERE user_id = ?1', id)).length;
+
+		expect(await setPin(db, ids[0], '135790', NOW + 5)).toMatchObject({ linkEnded: true });
+		expect(await findPersonByLink(db, adas)).toBeNull();
+		expect(await codes(ids[0])).toBe(0);
+
+		expect(await setPin(db, ids[1], '204816', NOW + 5)).toMatchObject({ linkEnded: false });
+		expect(await findPersonByLink(db, brams)).toMatchObject({ id: ids[1] });
+		expect(await codes(ids[1])).toBe(1);
+
+		// A second change has no link left to end.
+		expect(await setPin(db, ids[0], '918273', NOW + 6)).toMatchObject({ linkEnded: false });
 	});
 });

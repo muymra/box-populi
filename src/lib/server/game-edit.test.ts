@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createTestDb } from './testing/d1.ts';
-import { all, deleteGroupStatements, deletePersonStatements, one, run } from './db.ts';
-import { canEditGame, editGame, mayEditGame } from './game-edit.ts';
+import { queryPlan } from './testing/plan.ts';
+import { all, deleteGroupStatements, deletePersonStatements, one, readAll, run } from './db.ts';
+import { canEditGame, EDIT_BLOCKED, EDIT_BLOCKED_SQL, editBlockedRead, editGame, mayEditGame } from './game-edit.ts';
 import { loadCatalog } from './catalog.ts';
 import { matchLines } from './game-list.ts';
 import { cacheWikidataGames, FakeWikidataClient } from './wikidata.ts';
@@ -156,6 +157,52 @@ describe('details are shared, pictures stay with the group (D54)', () => {
 		]);
 		await db.batch(deleteGroupStatements(db, 'g1'));
 		expect(await all(db, 'SELECT group_id FROM game_corrections')).toEqual([{ group_id: 'g2' }]);
+	});
+});
+
+describe('a typed-in game another group uses (D91)', () => {
+	const blocked = async (userId: string, gameId = 1) => (await readAll(db, { b: editBlockedRead(db, userId, gameId) })).b != null;
+	const rename = (actor: typeof member | typeof owner) => editGame(db, 'g1', actor, 1, form({ name: 'Renamed' }), NOW);
+
+	it('can be edited by a full member of every group with it, and nobody else', async () => {
+		expect(await blocked('ada')).toBe(false);
+		await run(db, `INSERT INTO memberships (group_id, user_id, role, joined_at, last_seen_at) VALUES ('g2', 'bo', 'member', 1, 0)`);
+		// Bo's copy shows in g2 too: Bo is in both, Ada only in g1.
+		expect(await rename(owner)).toEqual({ ok: false, error: EDIT_BLOCKED });
+		expect(await rename(member)).toEqual({ ok: true });
+		// Hidden from g2, it's only g1's.
+		await run(db, `INSERT INTO hidden_copies (group_id, user_id, game_id, hidden_at) VALUES ('g2', 'bo', 1, 0)`);
+		expect(await blocked('ada')).toBe(false);
+	});
+
+	it('is closed to someone waiting in, suspended from or gone from a group that uses it', async () => {
+		await run(db, `INSERT INTO copies (user_id, game_id, added_at) VALUES ('dee', 1, 0)`);
+		expect(await blocked('bo')).toBe(true); // not in g2
+		await run(db, `INSERT INTO memberships (group_id, user_id, role, joined_at, last_seen_at, waiting_since) VALUES ('g2', 'bo', 'member', 1, 0, 1)`);
+		expect(await blocked('bo')).toBe(true);
+		await run(db, `UPDATE memberships SET waiting_since = NULL, suspended_at = 1 WHERE group_id = 'g2' AND user_id = 'bo'`);
+		expect(await blocked('bo')).toBe(true);
+		await run(db, `UPDATE memberships SET suspended_at = NULL WHERE group_id = 'g2' AND user_id = 'bo'`);
+		expect(await blocked('bo')).toBe(false);
+	});
+
+	it('counts plays and bring lists, but not the person’s own copy where they wait', async () => {
+		await run(db, `INSERT INTO memberships (group_id, user_id, role, joined_at, last_seen_at, waiting_since) VALUES ('g2', 'bo', 'member', 1, 0, 1)`);
+		expect(await blocked('bo')).toBe(false);
+		await run(db, `INSERT INTO plays (id, group_id, game_id, played_on, created_at) VALUES ('p1', 'g2', 1, '2026-11-01', 0)`);
+		expect(await blocked('bo')).toBe(true);
+		await run(db, `DELETE FROM plays`);
+		await run(db, `INSERT INTO game_nights (id, group_id, name, night_on, created_at) VALUES ('n1', 'g2', 'Friday', '2026-11-13', 0)`);
+		await run(db, `INSERT INTO night_games (night_id, game_id, brought_by) VALUES ('n1', 1, 'dee')`);
+		expect(await blocked('bo')).toBe(true);
+	});
+
+	it('reads only the game’s own copies, plays and nights', async () => {
+		expect(await queryPlan(db, EDIT_BLOCKED_SQL, 'ada', 1)).not.toMatch(/SCAN (?!CONSTANT)/);
+	});
+
+	it('leaves Wikidata games open to every group that has them (D54)', async () => {
+		expect(await blocked('ada', 2)).toBe(false); // Dee has it in g2
 	});
 });
 

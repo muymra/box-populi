@@ -53,6 +53,11 @@ describe('headToHead', () => {
 		});
 	});
 
+	it('counts a draw as nobody’s win, not someone else’s', () => {
+		const draw: (typeof plays)[number] = { ...plays[0], coop: null, players: [{ ...plays[0].players[0], userId: 'ada', place: 1 }, { ...plays[0].players[0], userId: 'bram', place: 1 }] };
+		expect(headToHead([draw], 'ada', 'bram')).toMatchObject({ together: 1, youWon: 0, theyWon: 0, othersWon: 0 });
+	});
+
 	it('is all zeros for two people who never played together', () => {
 		expect(headToHead(plays, 'eli', 'dewi')).toEqual({ together: 0, last: null, youWon: 0, theyWon: 0, othersWon: 0, sameTeam: 0, sameTeamWon: 0, coop: 0, coopWon: 0 });
 	});

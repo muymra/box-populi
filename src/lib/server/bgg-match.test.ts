@@ -183,6 +183,24 @@ describe('mergeMatches', () => {
 		expect(await one(db, 'SELECT COUNT(*) AS n FROM games WHERE is_manual = 1')).toEqual({ n: 3 });
 	});
 
+	it('leaves a typed-in game alone when a group the person isn’t in uses it, and still merges a Wikidata one (D91)', async () => {
+		const typed = await manual('ada', 'Alpha');
+		const wikidata = await wikidataGame('Obscure Classic', null);
+		await addCopy(db, 'ada', wikidata, NOW);
+		const target = await bggGame('Test Game Alpha');
+		await run(db, `INSERT INTO groups (id, name, code, created_at) VALUES ('g2', 'H', 'BBBBB', 0)`);
+		await run(db, `INSERT INTO plays (id, group_id, game_id, played_on, created_at) VALUES ('p1', 'g2', ?1, '2026-11-01', 0), ('p2', 'g2', ?2, '2026-11-01', 0)`, typed, wikidata);
+
+		expect((await unmatchedGames(db, 'ada')).map((g) => g.name)).toEqual(['Obscure Classic']);
+		expect(await findMatches(db, fake, 'ada', typed, NOW)).toBeNull();
+		const pairs = [{ gameId: typed, targetId: target }, { gameId: wikidata, targetId: target }];
+		expect(await mergeMatches(db, 'ada', pairs)).toEqual({ merged: 1, skipped: 1 });
+		expect(await one(db, `SELECT game_id FROM plays WHERE id = 'p1'`)).toEqual({ game_id: typed });
+
+		await run(db, `INSERT INTO memberships (group_id, user_id, role, joined_at, last_seen_at) VALUES ('g2', 'ada', 'member', 0, 0)`);
+		expect(await mergeMatches(db, 'ada', pairs.slice(0, 1))).toEqual({ merged: 1, skipped: 0 });
+	});
+
 	it('takes at most a call’s worth of pairs', async () => {
 		const pairs = Array.from({ length: MERGES_PER_CALL + 1 }, (_, i) => ({ gameId: i + 1, targetId: 1000 + i }));
 		await expect(mergeMatches(db, 'ada', pairs)).rejects.toThrow();

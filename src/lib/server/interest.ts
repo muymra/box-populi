@@ -6,7 +6,7 @@
 import { all, mapRead, rowsOf, run, stmt, type DB, type Read } from './db.ts';
 import { gameVisibleInGroup } from './games.ts';
 import type { PlaySoonRule } from './instance.ts';
-import { copyOnShelf, onShelf } from './shelf.ts';
+import { copyOnShelf, gameOnShelf, onShelf } from './shelf.ts';
 import { fullMember } from './standing.ts';
 
 /**
@@ -28,10 +28,13 @@ export function markUntil(markedAt: number, rule: PlaySoonRule): number {
 
 /**
  * SQL for "the mark `s` (a play_soon row) still counts at `now`": made after `since`
- * (`playSoonSince(now, rule)`), not played since by its person (a logged play with them in it, on or after the day they
- * marked it), and not yet past a night they were going to with the game on its bring list (it had its
+ * (`playSoonSince(now, rule)`), not played since by its person (a play with them in it, logged after the mark), and not yet past a night they were going to with the game on its bring list (it had its
  * chance; it clears the day after). A night counts only if it was planned on or before its own date, so
  * a night made up afterwards can't clear someone's marks.
+ *
+ * The play's own date matters too, so catching up on last month's games clears nothing. It may be the
+ * day before the mark's: the mark's date is UTC, and an evening in the Americas is already tomorrow
+ * there. A game played earlier the same day and logged before the mark doesn't clear it (D91).
  *
  * The play check starts from the game's plays (`plays_game`) and then looks for the person among each
  * play's few seats (the primary key, by play). CROSS JOIN keeps SQLite to that order, and the `+` keeps
@@ -42,7 +45,8 @@ export function activeMark(now: string, since: string): string {
 	return `s.marked_at > ${since}
 	 AND NOT EXISTS (
 	   SELECT 1 FROM plays p CROSS JOIN play_players pp
-	   WHERE p.game_id = s.game_id AND p.played_on >= date(s.marked_at / 1000, 'unixepoch')
+	   WHERE p.game_id = s.game_id AND p.created_at >= s.marked_at
+	     AND p.played_on >= date(s.marked_at / 1000, 'unixepoch', '-1 day')
 	     AND pp.play_id = p.id AND +pp.user_id = s.user_id)
 	 AND NOT EXISTS (
 	   SELECT 1 FROM night_people np
@@ -57,20 +61,9 @@ export function activeMark(now: string, since: string): string {
 /** SQL for "game `s.game_id` is on the shelf of group ?1": a member's copy not hidden from it (D66). */
 const ON_GROUP_SHELF = onShelf('?1', 's.game_id');
 
-/** A game the group's shelf has: favourites are for games on the shelf. */
-async function onGroupShelf(db: DB, groupId: string, gameId: number): Promise<boolean> {
-	const rows = await all<{ ok: number }>(
-		db,
-		`SELECT 1 AS ok FROM group_copies WHERE group_id = ?1 AND game_id = ?2 LIMIT 1`,
-		groupId,
-		gameId
-	);
-	return rows.length > 0;
-}
-
 /** Hearts or un-hearts a game on the group's shelf. Migration 0032's triggers move the marks of the person's groups (D90). */
 export async function setFavourite(db: DB, groupId: string, userId: string, gameId: number, on: boolean, now: number): Promise<boolean> {
-	if (on && !(await onGroupShelf(db, groupId, gameId))) return false;
+	if (on && !(await gameOnShelf(db, groupId, gameId))) return false;
 	await db.batch([
 		on
 			? stmt(db, 'INSERT INTO favourites (user_id, game_id, added_at) VALUES (?1, ?2, ?3) ON CONFLICT(user_id, game_id) DO NOTHING', userId, gameId, now)

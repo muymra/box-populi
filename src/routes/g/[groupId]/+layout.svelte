@@ -215,7 +215,9 @@
 {/if}
 
 <div class="group-body">
-	{@render children()}
+	<!-- Keyed: from one group to another on the same tab SvelteKit keeps the page component, and with it the
+	     first group's games, filters and half-filled settings, which would then save into the second. -->
+	{#key data.group.id}{@render children()}{/key}
 </div>
 
 <Modal bind:open={startOpen} title="Who goes first?">

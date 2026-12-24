@@ -1,6 +1,6 @@
 # Status
 
-Last updated 2026-11-29. Everything under Done is built, and 714 tests pass. Two instances run on Cloudflare Pages: the public demo at `box-populi.pages.dev` (`INSTANCE_MODE=demo`) and Carlo's private instance for his own groups, whose address stays out of this public repo. Both run v0.14.0. **Migrations 0001 to 0032 are applied to production, so they're frozen: schema changes go in new migration files.**
+Last updated 2026-12-24. Everything under Done is built, and 755 tests pass. Two instances run on Cloudflare Pages: the public demo at `box-populi.pages.dev` (`INSTANCE_MODE=demo`) and Carlo's private instance for his own groups, whose address stays out of this public repo. Both run v0.14.0. **Migrations 0001 to 0032 are applied to production, so they're frozen: schema changes go in new migration files.**
 
 **Next up:** 0.14.0 is live on both instances (2026-11-29) with the 2026-11-29 audit (item 75, D90) and its five follow-ups (migrations 0029 to 0032; checked live: both footers say v0.14.0, the demo's marks and catalog endpoints 200, its plays page `x-box-cache: miss`, then `hit`). Carlo announced the app on Threads and r/phboardgames on 2026-11-25. D1 reads after the announcement were checked on 2026-11-26 and stay far under the free plan's 5 million a day (session log). If demo traffic still threatens the account's shared D1 limit, D88 names the two options Carlo didn't take: the demo on its own Cloudflare account, or the paid plan. Testers' question about a night's Here button (session log, 2026-11-21) waits on Carlo; a "Stayed home?" toggle was suggested, not built. Next, a plan for the ranks-file search index; item 46 (moving a group between instances, D68) is low priority. Passkeys and the two-ended complexity range are off the list, and the catalog CSV export went back to the PRD's list (Carlo, 2026-11-11 and 2026-11-12). The PRD's "Planned or possible" list also has filling in details with an AI chatbot (a maybe).
 
@@ -110,6 +110,7 @@ One line per item; the planning detail is in DECISIONS.md and the session log. T
 73. [x] The plays page 25 plays at a time, down from 100 (Carlo, 2026-11-25, option 3; D88). No migration. With 0.12.1.
 74. [x] Points that follow a game's complexity (Carlo, 2026-11-26, D89, his five defaults; migration 0028): a group setting on the plays page, off to start; every point a play gives, co-op wins included, times its game's level (Light ×1 to Heavy ×5, the weight rounded to the nearest whole number), 1 for a game with none; triggers count the kept leaderboard again when the setting or a played game's level changes. With 0.13.0.
 75. [x] The 2026-11-29 audit (Carlo: "perform a full audit, look for security issues, performance improvements, reduction in resource usage and calls, code refactoring where possible, then test everything after"; D90): PINs that are first guesses refused when chosen and a PIN change signing out other devices, Find on BoardGameGeek for full members only, smaller security fixes, fewer rows read on catalog builds, profiles, the group layout, the BGG refresh and play edits, browser fixes, and a refactor around `requireRole`'s actor. Then his "defaults" on six follow-ups (five built, migrations 0029 to 0032): a suspension that outlasts leaving, plays before this year kept apart, each member's play history under their own counter, the refresh walking an index, and last played and favourites served apart from the catalog.
+76. [x] The 2026-12-24 audit (Carlo: "full audit"; D91): fixes for state carried from one group to another, a night page that failed on two bringers of one name, plays logged twice, hearts on hidden games sent to members, BGG notices read as "unknown game", and smaller ones; security updates to dependencies; docs brought back in step. No migrations. Then Carlo's "defaults" on its four questions: typed-in games edited or merged only by full members of every group using them, a PIN change ending the sign-in link, Play soon cleared only by a play logged after the mark, and a 3:1 edge on chosen chips. With 0.14.1.
 - Error references (Carlo, 2026-11-10: "our errors should include a few details or error codes... keep it visually minimal"): an unexpected error's page shows "Error 500 · ref K7M4PQ", and the log line carries the same reference with the error.
 
 ## Unverified assumptions
@@ -167,10 +168,12 @@ From memory when the docs were written. Check each before relying on it, then mo
 
 ## Known issues
 
-None open.
+- `@sveltejs/adapter-cloudflare` 8.0.4 makes `pnpm test:libsql` load libSQL's web client, which refuses `file:` databases (359 tests fail); the lockfile stays on 8.0.2 (2026-12-24). Svelte 5.63 deprecates `use:`, `class:` and `{@const}`, 181 warnings here, so it stays on 5.57.3.
+- `pnpm audit` lists 23 advisories for `tar` 7, under `@sveltejs/adapter-vercel` > `@vercel/nft` > `@mapbox/node-pre-gyp`, which asks for `^7.4.0`; most are fixed only in 8. It's a build tool of the Vercel target and isn't in what's deployed.
 
 ## Session log
 
 Entries since the last release; older ones are in [docs/history/session-log.md](./docs/history/session-log.md).
 
 - 2026-11-29: Carlo: "delete the backups". The six exports in the instance clones' `backups/` folder (both instances, taken before 0026, 0028 and 0029) are deleted; restoring now goes through D1 Time Travel.
+- 2026-12-24: Full audit (item 76, D91). Reproduced in Chrome against the old code, then checked fixed: the group switch, the night page, the double-logged play and the play lost offline. With the four "defaults" fixes (a blocked edit, the ended link and the chips checked in Chrome on the sandbox).

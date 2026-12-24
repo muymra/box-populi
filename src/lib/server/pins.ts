@@ -1,6 +1,6 @@
 // The front door's PINs (DECISIONS D47): six digits a person picks when they join or create a group,
 // so they can get back in on any device through the group's link. Wrong tries are limited per
-// address, per person and across the instance; a right one gives the tries back.
+// address, per person and per group; a right one gives the tries back.
 import { all, mapRead, one, readAll, rowsOf, stmt, type DB, type Read } from './db.ts';
 import { pinHash, randomToken, sha256Hex, type Person } from './identity.ts';
 import { giveBack, groupSubject, ipSubject, LIMITS, take } from './ratelimit.ts';
@@ -38,20 +38,26 @@ export function choosePin(raw: unknown): { ok: true; pin: string } | { ok: false
 /**
  * Sets the person's PIN. Changing one that was set signs out every other device (D90), so someone
  * who learned the old PIN and signed in with it is out too; setting the first keeps them. `keepToken`
- * is this device's session. Returns how many devices were signed out.
+ * is this device's session. A change also ends the sign-in link and any unused sign-in code, which
+ * would let the same person back in (D91). Returns how many devices were signed out and whether a
+ * link was ended.
  */
-export async function setPin(db: DB, userId: string, pin: string, now: number, keepToken: string | null = null): Promise<number> {
+export async function setPin(db: DB, userId: string, pin: string, now: number, keepToken: string | null = null): Promise<{ signedOut: number; linkEnded: boolean }> {
+	// Read before the last statement sets the PIN, so a first PIN ends nothing.
+	const hadPin = 'EXISTS (SELECT 1 FROM users WHERE id = ?1 AND pin_hash IS NOT NULL)';
 	const salt = randomToken();
-	const [ended] = await db.batch([
+	const [sessions, links] = await db.batch([
 		stmt(
 			db,
-			'DELETE FROM sessions WHERE user_id = ?1 AND id IS NOT ?2 AND EXISTS (SELECT 1 FROM users WHERE id = ?1 AND pin_hash IS NOT NULL)',
+			`DELETE FROM sessions WHERE user_id = ?1 AND id IS NOT ?2 AND ${hadPin}`,
 			userId,
 			keepToken ? await sha256Hex(keepToken) : null
 		),
+		stmt(db, `DELETE FROM personal_links WHERE user_id = ?1 AND ${hadPin}`, userId),
+		stmt(db, `DELETE FROM sign_in_codes WHERE user_id = ?1 AND ${hadPin}`, userId),
 		stmt(db, 'UPDATE users SET pin_hash = ?1, pin_salt = ?2, pin_set_at = ?3 WHERE id = ?4', await pinHash(pin, salt), salt, now, userId)
 	]);
-	return ended?.meta.changes ?? 0;
+	return { signedOut: sessions?.meta.changes ?? 0, linkEnded: (links?.meta.changes ?? 0) > 0 };
 }
 
 export async function pinSetAt(db: DB, userId: string): Promise<number | null> {

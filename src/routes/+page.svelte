@@ -754,7 +754,7 @@
 	}
 	.door-names span.on {
 		background: var(--mark);
-		border-color: var(--mark);
+		border-color: var(--mark-line);
 		color: var(--mark-ink);
 	}
 	.door-names i {

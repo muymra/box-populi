@@ -565,6 +565,8 @@ export function resolve(p: Palette, mode: Mode): Tokens {
 		'--label-field': labelField,
 		'--mark': p.mark,
 		'--mark-ink': markInk,
+		// The edge of a chosen chip: 3:1 on the page, where the yellow fill alone is faint in light themes (D91).
+		'--mark-line': ensureContrast(p.mark, [p.cube, p.laminate, p.gap, note], 3, extreme),
 		'--danger': ensureContrast(p.danger, [p.cube, p.laminate, dangerSoft], 4.5, extreme),
 		'--danger-soft': dangerSoft,
 		'--note': note,

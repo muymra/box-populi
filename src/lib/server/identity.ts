@@ -1,7 +1,7 @@
 // People, device sessions and personal links (DECISIONS D25, TECH.md "Identity and sessions").
 // Only SHA-256 digests of tokens are stored, so a leaked database holds nothing usable.
 import { all, type DB, deleteGroupStatements, deletePersonStatements, mapRead, one, readAll, rowsOf, run, stmt, type Read } from './db.ts';
-import { bumpCatalogForUser } from './catalog.ts';
+import { bumpCatalogForLenders, bumpCatalogForUser } from './catalog.ts';
 import { keepSuspensionStatement } from './groups.ts';
 import { can } from './permissions.ts';
 import type { Role } from '#lib/catalog/types.ts';
@@ -189,6 +189,7 @@ export async function deletePerson(db: DB, userId: string): Promise<DeleteResult
 	if (blocking.length) return { ok: false, blockingGroups: blocking.map((g) => g.name) };
 	await db.batch([
 		bumpCatalogForUser(db, userId),
+		bumpCatalogForLenders(db, userId),
 		...owned.flatMap((g) => deleteGroupStatements(db, g.id)),
 		...deletePersonStatements(db, userId)
 	]);

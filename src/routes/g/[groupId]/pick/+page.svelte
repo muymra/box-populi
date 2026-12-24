@@ -563,6 +563,7 @@
 	// hidden, so a lineup survives a look at the planning form.
 	let tab = $state<'play' | 'plan'>('play');
 	let planning = $state(false);
+	// Back from the next page can bring this one out of the browser's cache as it was left, button off.
 	function tabKeys(event: KeyboardEvent) {
 		const next = { ArrowRight: 'plan', ArrowLeft: 'play', Home: 'play', End: 'plan' }[event.key] as 'play' | 'plan' | undefined;
 		if (!next) return;
@@ -578,6 +579,8 @@
 		return [range ? `${range} players` : null, formatPlaytime(game.minPlaytime, game.maxPlaytime), bucket && BUCKET_LABELS[bucket]].filter(Boolean).join(' · ');
 	}
 </script>
+
+<svelte:window onpageshow={(e) => { if (e.persisted) planning = false; }} />
 
 <svelte:head><title>Game night · {data.group.name}</title></svelte:head>
 
@@ -1233,7 +1236,7 @@
 
 	.count[aria-pressed='true'] {
 		background: var(--mark);
-		border-color: var(--mark);
+		border-color: var(--mark-line);
 		color: var(--mark-ink);
 	}
 
@@ -1322,7 +1325,7 @@
 
 	.keep[aria-pressed='true'] {
 		background: var(--mark);
-		border-color: var(--mark);
+		border-color: var(--mark-line);
 		color: var(--mark-ink);
 	}
 

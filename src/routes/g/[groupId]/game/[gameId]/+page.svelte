@@ -118,8 +118,10 @@
 	let editOpen = $state(false);
 	// The owner's count on their copy (D75): open when one is set or the group has an expansion of this game.
 	let playersWithOpen = $state(false);
+	// Derived first, so only a change opens it: reading `data` here opened it again after every heart.
+	const playersWithAsked = $derived(!!(data.playersWithOpen || form?.playersWithError));
 	$effect(() => {
-		if (data.playersWithOpen || form?.playersWithError) playersWithOpen = true;
+		if (playersWithAsked) playersWithOpen = true;
 	});
 	$effect(() => {
 		if (form?.editError) editOpen = true;
@@ -269,10 +271,11 @@
 			</ul>
 		</header>
 
-		{#if data.canEditDetails || data.editedByName}
+		{#if data.canEditDetails || data.editBlocked || data.editedByName}
 			<section class="details-edit" aria-label="Game details">
 				{#if form?.detailsSaved}<p class="banner" {@attach announce}>Details saved.</p>{/if}
 				{#if data.editedByName}<p class="muted small">Details last edited by {data.editedByName}.</p>{/if}
+				{#if data.editBlocked}<p class="muted small">{data.editBlocked}</p>{/if}
 				{#if data.canEditDetails}
 					{#if missing.length}<p class="muted small">Missing: {missing.join(', ')}.</p>{/if}
 					<details class="lend" bind:open={editOpen}>

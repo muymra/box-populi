@@ -15,9 +15,10 @@
 		size = 'cube'
 	}: { name: string; src?: string | null; size?: 'cube' | 'mini' | 'hero' } = $props();
 
-	let failed = $state(false);
+	// The address that failed, so a new one gets its chance.
+	let failed = $state<string | null>(null);
 	const color = $derived(boxColor(name));
-	const showImage = $derived(!!src && !failed);
+	const showImage = $derived(!!src && failed !== src);
 
 	// The cover's width over height, read once it has loaded; kept with its src, so a reused box
 	// never takes the last cover's shape.
@@ -44,7 +45,7 @@
 			fetchpriority={size === 'hero' ? 'high' : undefined}
 			decoding="async"
 			onload={(e) => measure(e.currentTarget as HTMLImageElement)}
-			onerror={() => (failed = true)}
+			onerror={() => (failed = src)}
 		/>
 	{:else}
 		<span class="title" aria-hidden="true">{name}</span>

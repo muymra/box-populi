@@ -165,7 +165,7 @@
 				{#if data.canSetPoints}
 					<details class="points" open={!!form?.pointsError}>
 						<summary class="link-button">Change the points…</summary>
-						<form method="POST" action="?/points" use:enhance class="inline">
+						<form method="POST" action="?/points" use:enhance={() => ({ update }) => update({ reset: false })} class="inline">
 							<label>
 								<span class="visually-hidden">Points from first place down</span>
 								<input class="field num" name="points" value={formatPoints(data.rules.points)} inputmode="numeric" autocomplete="off" />

@@ -7,7 +7,7 @@ import { addWish, removeWish } from '#lib/server/wishlist.ts';
 import { hiddenHereRead, setCopyHidden } from '#lib/server/hiding.ts';
 import { gamePlaySoonRead, myPlaySoonRead, setFavourite, setPlaySoon } from '#lib/server/interest.ts';
 import { lendCopy, returnCopy } from '#lib/server/lending.ts';
-import { editGame, mayEditGame } from '#lib/server/game-edit.ts';
+import { EDIT_BLOCKED, editBlockedRead, editGame, mayEditGame } from '#lib/server/game-edit.ts';
 import { applyCorrection, correctionsRead } from '#lib/server/corrections.ts';
 import { linkHost } from '#lib/link-kinds.ts';
 import { membersRead } from '#lib/server/catalog.ts';
@@ -77,6 +77,7 @@ export const load: PageServerLoad = async (event) => {
 			gameId,
 			me && access.role ? me.id : ''
 		),
+		editBlocked: editBlockedRead(db, me?.id ?? '', gameId),
 		corrections: correctionsRead(db, groupId, [gameId]),
 		owners: rowsOf<{ user_id: string; name: string; lent_to_name: string | null; lent_to_text: string | null; lent_in_group: number; max_players_with: number | null }>(
 			db,
@@ -170,7 +171,8 @@ export const load: PageServerLoad = async (event) => {
 	const canEdit = access.role != null && !access.readonly;
 	const actor = me && access.role ? { id: me.id, role: access.role } : null;
 	const mine = myCopy != null;
-	const canEditDetails = canEdit && actor != null && mayEditGame(shared, actor.role, mine);
+	const mayEdit = canEdit && actor != null && mayEditGame(shared, actor.role, mine);
+	const canEditDetails = mayEdit && r.editBlocked == null;
 	// Who last edited it: the shared game's last editor, or this group's picture if that came later.
 	// An editor's name shows only to groups they're in (D54; the privacy page says so).
 	const nameOf = (id: string | null) => (id == null ? null : (members.find((m) => m.id === id)?.name ?? null));
@@ -215,6 +217,8 @@ export const load: PageServerLoad = async (event) => {
 		// Counted only for a game on the shelf, as on the Wanted tab (D83).
 		soonCount: owners.length ? r.soonCount : { marks: 0, mine: false },
 		canEditDetails,
+		// Why someone who could otherwise edit it can't (D91).
+		editBlocked: mayEdit && !canEditDetails ? EDIT_BLOCKED : null,
 		editedByName,
 		myLoan: myCopy && (myCopy.lent_to_user_id || myCopy.lent_to_text) ? { toUserId: myCopy.lent_to_user_id, toText: myCopy.lent_to_text } : null,
 		// Borrowers to pick from: this group's other members, most recently active first.

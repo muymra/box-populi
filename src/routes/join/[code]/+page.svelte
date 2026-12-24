@@ -266,7 +266,7 @@
 	}
 	.name:has(:checked) {
 		background: var(--mark);
-		border-color: var(--mark);
+		border-color: var(--mark-line);
 		color: var(--mark-ink);
 	}
 	.name:has(:focus-visible) {

@@ -1,6 +1,7 @@
 // The play log on the server (PRD "Play log"): reading the form, saving, reading back and deleting
 // plays, and the group's podium points. Every function takes the group, and nothing crosses groups.
 import { all, mapRead, one, readAll, rowOf, rowsOf, run, stmt, type DB, type Read } from './db.ts';
+import { gameOnShelf } from './shelf.ts';
 import { fullMember } from './standing.ts';
 import { aroundStatements, dayAt } from './away.ts';
 import { can, type Actor } from './permissions.ts';
@@ -133,18 +134,6 @@ export function parsePlayForm(form: FormData, latest: string): Result<PlayInput>
 	if (players.length > 1 && players.every((p) => p.place == null)) return { ok: false, error: 'Pick at least the winner.' };
 	const places = fillPlaces(players.map((p) => p.place));
 	return { ok: true, value: { playedOn, coop: null, lowestWins: false, nightId, players: players.map((p, i) => ({ ...p, score: null, place: places[i] })) } };
-}
-
-/** The game is on this group's shelf: a member has a copy. Plays are only logged for those (D37). */
-export async function gameOnShelf(db: DB, groupId: string, gameId: number): Promise<boolean> {
-	return (
-		(await one(
-			db,
-			`SELECT 1 AS x FROM group_copies WHERE group_id = ?1 AND game_id = ?2 LIMIT 1`,
-			groupId,
-			gameId
-		)) != null
-	);
 }
 
 /** Whether everyone new in a play can take part (D79): in the group, not waiting, not suspended. */

@@ -103,9 +103,10 @@
 					action="?/hideNew"
 					class="picker"
 					use:enhance={() =>
-						async ({ update }) => {
+						async ({ result, update }) => {
 							await update({ reset: false });
-							picking = false;
+							// Refused, the ticks stay for another try.
+							if (result.type === 'success') picking = false;
 						}}
 				>
 					<input type="hidden" name="on" value="1" />

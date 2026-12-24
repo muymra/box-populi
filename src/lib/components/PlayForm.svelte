@@ -190,17 +190,25 @@
 		sending = true;
 		error = null;
 		return async ({ result: res, update }) => {
-			sending = false;
+			// `sending` stays on until the page has its new data: the form is still open meanwhile, and a second
+			// tap would log the play twice.
 			// The actions live on the plays page; stay on whichever page the form was opened from. No reset:
 			// Svelte's bindings follow a form reset, and the day chips' bind:group would turn the date to
 			// null under the still-open form, which then fails to draw (STATUS item 50).
 			if (res.type === 'success') {
 				await update({ navigate: false, reset: false });
+				sending = false;
 				ondone(true);
+			} else if (res.type === 'error') {
+				// No answer, or the server failed. `update` would swap the page for the error page, and what was filled in with it.
+				sending = false;
+				error = res.status ? (res.error?.message ?? 'That didn’t save. Try again.') : 'That didn’t save. Check your connection and try again.';
 			} else if (res.type === 'failure') {
+				sending = false;
 				error = String(res.data?.playError ?? 'That didn’t save. Try again.');
 			} else {
 				await update({ navigate: false, reset: false });
+				sending = false;
 			}
 		};
 	};

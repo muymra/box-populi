@@ -32,8 +32,24 @@ describe('themes', () => {
 				);
 				expect(low).toEqual([]);
 			});
+
+			it(`${theme.label} ${mode} edges a chosen chip at 3:1 or better`, () => {
+				const tokens = resolve(theme[mode], mode);
+				for (const bg of ['--cube', '--laminate', '--gap', '--note']) expect(contrast(tokens['--mark-line'], tokens[bg]), bg).toBeGreaterThanOrEqual(3);
+			});
 		}
 	}
+
+	it('edges a chosen chip at 3:1 or better in the cube shelf, whose colours are in app.css', () => {
+		const css = readFileSync(new URL('../app.css', import.meta.url), 'utf8');
+		const values = (name: string) => [...css.matchAll(new RegExp(`${name}: (#[0-9a-f]{6})`, 'g'))].map((m) => m[1]);
+		const lines = values('--mark-line');
+		expect(lines).toHaveLength(2);
+		for (const name of ['--cube', '--laminate', '--gap', '--note']) {
+			const grounds = values(name);
+			for (const mode of [0, 1]) expect(contrast(lines[mode], grounds[mode]), `${name} ${mode}`).toBeGreaterThanOrEqual(3);
+		}
+	});
 
 	it('lets the device win, then the group, then the instance', () => {
 		expect(resolveTheme('dracula', 'nord', 'cube')).toBe('dracula');

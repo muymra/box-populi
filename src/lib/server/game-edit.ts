@@ -3,11 +3,12 @@
 // row, so every group with the game sees the fix. The picture is the exception: it stays with the
 // group that set it, in `game_corrections`, because a picture loads in each viewer's browser from
 // wherever it points. BGG games are never edited: BGG's terms forbid changing its data.
-import { one, stmt, type DB } from './db.ts';
+import { one, rowOf, stmt, type DB, type Read } from './db.ts';
 import { bumpCatalogForGames, bumpCatalogForGroup } from './catalog.ts';
 import { groupCorrections } from './corrections.ts';
 import { gameVisibleInGroup, parseManualGame } from './games.ts';
 import { atLeast, type Actor } from './permissions.ts';
+import { usedElsewhere } from './standing.ts';
 import { buildSearchText } from '#lib/catalog/normalize.ts';
 import type { Role } from '#lib/catalog/types.ts';
 import { BUCKET_WEIGHTS, WEIGHT_BUCKETS, weightBucket, type WeightBucket } from '#lib/catalog/buckets.ts';
@@ -40,8 +41,23 @@ function isCorrectable(row: { source: string; is_manual: number }): boolean {
 }
 
 /**
+ * A row when the game is typed in and also used in a group where this person isn't a full member: they
+ * can't edit it, because the edit would reach that group too (D91). Wikidata games stay open to everyone
+ * who has them (D54).
+ */
+export function editBlockedRead(db: DB, userId: string, gameId: number): Read<{ x: number } | null> {
+	return rowOf<{ x: number }>(db, EDIT_BLOCKED_SQL, userId, gameId);
+}
+
+/** `editBlockedRead`'s query: ?1 the person, ?2 the game. */
+export const EDIT_BLOCKED_SQL = `SELECT 1 AS x FROM games g WHERE g.id = ?2 AND (g.is_manual = 1 OR g.source = 'manual') AND ${usedElsewhere('g.id', '?1')}`;
+
+export const EDIT_BLOCKED = 'Another group uses this game too, so only someone in every group with it can edit it.';
+
+/**
  * canEditGame for a caller that already has the game row as the group may see it (so it's visible)
- * and knows whether the person has a copy: the game page's one round trip (D59).
+ * and knows whether the person has a copy: the game page's one round trip (D59). It leaves out
+ * `editBlockedRead`, which the page asks for beside it.
  */
 export function mayEditGame(visibleRow: { source: string; is_manual: number }, role: Role, ownsCopy: boolean): boolean {
 	if (!isCorrectable(visibleRow)) return false;
@@ -50,7 +66,8 @@ export function mayEditGame(visibleRow: { source: string; is_manual: number }, r
 
 /**
  * Who may correct a game for a group: anyone in it with the game on their shelf, and its co-admins
- * and owner when the group shows the game. Never a game from BGG.
+ * and owner when the group shows the game. Never a game from BGG. A typed-in game has one more check,
+ * `editBlockedRead`, which `editGame` makes.
  */
 export async function canEditGame(db: DB, groupId: string, actor: Actor, gameId: number): Promise<boolean> {
 	if (!(await correctableGame(db, gameId))) return false;
@@ -100,6 +117,7 @@ export async function editGame(
 ): Promise<EditResult> {
 	const game = await correctableGame(db, gameId);
 	if (!game || !(await canEditGame(db, groupId, actor, gameId))) return { ok: false, error: 'You can’t edit this game’s details.' };
+	if (await one(db, EDIT_BLOCKED_SQL, actor.id, gameId)) return { ok: false, error: EDIT_BLOCKED };
 	const parsed = parseGameEdit(form);
 	if (!parsed.ok) return parsed;
 	const v = parsed.value;

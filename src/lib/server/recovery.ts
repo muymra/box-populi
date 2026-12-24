@@ -2,7 +2,7 @@
 // and every device, and merging an old entry for a person into the new one they joined as. Both reach
 // only people who are in this group and no other: a person is one identity across all their groups,
 // but a group's owner and co-admins only have a say in their own.
-import { bumpCatalogForGroup, bumpCatalogForUser } from './catalog.ts';
+import { bumpCatalogForGroup, bumpCatalogForLenders, bumpCatalogForUser } from './catalog.ts';
 import { CODE_ALPHABET, generateCode } from './codes.ts';
 import { all, deletePersonStatements, mapRead, one, readAll, rowsOf, stmt, type DB, type Read } from './db.ts';
 import { sha256Hex, type Person } from './identity.ts';
@@ -93,7 +93,7 @@ export async function makeSignInCode(
 	if (!target) return gone;
 	if (target.groups !== 1) return elsewhere(target.name);
 	const made = await signInCodeStatement(db, { userId: targetId, groupId, createdBy: actor.id, now });
-	await db.batch([made.statement]);
+	await db.batch([sweepSignInCodes(db, now), made.statement]);
 	return { ok: true, code: made.code, name: target.name, expiresAt: made.expiresAt };
 }
 
@@ -121,6 +121,11 @@ export async function signInCodeStatement(
 	return { code, expiresAt, statement };
 }
 
+/** Codes whose ten minutes have passed, on anyone: gone when the next code is made or typed. */
+export function sweepSignInCodes(db: DB, now: number): ReturnType<typeof stmt> {
+	return stmt(db, 'DELETE FROM sign_in_codes WHERE expires_at <= ?1', now);
+}
+
 export type CodeSignIn = { ok: true; person: Person } | { ok: false; reason: 'wrong' | 'locked_person' | 'locked_address' };
 
 /**
@@ -131,6 +136,9 @@ export async function redeemSignInCode(
 	db: DB,
 	input: { groupId: string; userId: string; code: string; ip: string; now: number }
 ): Promise<CodeSignIn> {
+	// Someone who isn't in this group has no tries to take: they'd lock that person's PIN in their own group.
+	const member = await one(db, 'SELECT 1 AS x FROM memberships WHERE group_id = ?1 AND user_id = ?2', input.groupId, input.userId);
+	if (!member) return { ok: false, reason: 'wrong' };
 	const tried = await take(
 		db,
 		input.now,
@@ -190,6 +198,7 @@ export async function mergeMember(
 
 	const s = (sql: string) => stmt(db, sql, oldId, newId);
 	await db.batch([
+		bumpCatalogForLenders(db, oldId),
 		// Shelf, loans and wishlist: whatever the new entry doesn't have already.
 		s('UPDATE copies SET user_id = ?2 WHERE user_id = ?1 AND game_id NOT IN (SELECT game_id FROM copies WHERE user_id = ?2)'),
 		s('UPDATE copies SET lent_to_user_id = ?2 WHERE lent_to_user_id = ?1'),

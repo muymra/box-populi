@@ -159,6 +159,8 @@ export class LiveBggClient implements BggClient {
 		for (let i = 0; i < ids.length; i += THINGS_PER_REQUEST) {
 			const chunk = ids.slice(i, i + THINGS_PER_REQUEST);
 			const response = await this.request(`thing?id=${chunk.join(',')}&stats=1`);
+			// 202 is "ask again later". Read as an empty list, it would mark the games as ones BGG doesn't have.
+			if (response.status === 202) throw new BggBusyError(BACKOFF_MS);
 			if (!response.ok) throw new Error(`BGG thing request failed (HTTP ${response.status})`);
 			out.push(...parseThings(response.text));
 		}

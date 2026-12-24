@@ -162,6 +162,17 @@ describe('caching Wikidata games', () => {
 		expect((await one<{ f: number }>(db, 'SELECT fetched_at AS f FROM games WHERE id = ?1', id))?.f).toBe(NOW);
 		await cacheWikidataGames(db, [{ ...lantern, maxPlayers: 5 }], NOW + 1);
 		expect((await one<{ max_players: number }>(db, 'SELECT max_players FROM games WHERE id = ?1', id))?.max_players).toBe(5);
+		// A shelf with the game shows its players, so its catalog moves with them, and only then.
+		await run(db, `INSERT INTO users (id, name, created_at) VALUES ('sh', 'Sh', 0)`);
+		await run(db, `INSERT INTO groups (id, name, code, created_at) VALUES ('gs', 'Shelf', 'SHELF', 0)`);
+		await run(db, `INSERT INTO memberships (group_id, user_id, role, joined_at, last_seen_at) VALUES ('gs', 'sh', 'owner', 0, 0)`);
+		await run(db, `INSERT INTO copies (user_id, game_id, added_at) VALUES ('sh', ?1, 0)`, id);
+		const shelf = async () => (await one<{ v: number }>(db, `SELECT catalog_version AS v FROM groups WHERE id = 'gs'`))!.v;
+		const v = await shelf();
+		await cacheWikidataGames(db, [{ ...lantern, maxPlayers: 5 }], NOW + 1);
+		expect(await shelf()).toBe(v);
+		await cacheWikidataGames(db, [{ ...lantern, maxPlayers: 7 }], NOW + 1);
+		expect(await shelf()).toBe(v + 1);
 		await run(db, 'UPDATE games SET max_players = 6, edited_at = 1 WHERE id = ?1', id);
 		await cacheWikidataGames(db, [{ ...lantern, maxPlayers: 4 }], NOW + 2);
 		expect((await one<{ max_players: number }>(db, 'SELECT max_players FROM games WHERE id = ?1', id))?.max_players).toBe(6);

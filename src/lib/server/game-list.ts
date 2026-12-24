@@ -7,7 +7,7 @@
 import { all, type DB } from './db.ts';
 import { bumpCatalogForUser } from './catalog.ts';
 import { copyStatement, manualGameStatements, usableGames } from './games.ts';
-import { cacheWikidataGames, type WikidataClient } from './wikidata.ts';
+import { cacheWikidataGames, type WikidataClient, type WikidataGame } from './wikidata.ts';
 import { normalize } from '#lib/catalog/normalize.ts';
 import { onShelf } from './shelf.ts';
 
@@ -26,6 +26,11 @@ export type ListLine = {
 function range(raw: string | undefined, max: number): [number | null, number | null] | 'bad' {
 	const text = (raw ?? '').toLowerCase().replace(/players?|p\b|min(utes)?|mins|’|'/g, '').trim();
 	if (!text) return [null, null];
+	// "4+" has no most, and "-4" no fewest, as the "Your games" CSV writes them.
+	const open = text.match(/^(\d{1,4})\s*\+$/);
+	if (open) return Number(open[1]) < 1 || Number(open[1]) > max ? 'bad' : [Number(open[1]), null];
+	const upTo = text.match(/^(?:-|–|—)\s*(\d{1,4})$/);
+	if (upTo) return Number(upTo[1]) < 1 || Number(upTo[1]) > max ? 'bad' : [null, Number(upTo[1])];
 	const m = text.match(/^(\d{1,4})\s*(?:-|–|—|to)?\s*(\d{1,4})?\+?$/);
 	if (!m) return 'bad';
 	const lo = Number(m[1]);
@@ -47,12 +52,12 @@ export function parseListLine(raw: string): ListLine | { error: string } {
 	return { title, minPlayers: players[0], maxPlayers: players[1], minPlaytime: time[0], maxPlaytime: time[1] };
 }
 
-/** Non-empty lines, skipping "#" comments, at most MAX_LIST_LINES. */
+/** Non-empty lines, skipping comments ("#" and a space, or "#" alone, so a title like "#Hashtag" stays), at most MAX_LIST_LINES. */
 export function splitList(text: string): string[] {
 	return text
 		.split(/\r?\n/)
 		.map((l) => l.trim())
-		.filter((l) => l && !l.startsWith('#'))
+		.filter((l) => l && !/^#(\s|$)/.test(l))
 		.slice(0, MAX_LIST_LINES);
 }
 
@@ -148,7 +153,7 @@ export async function matchLines(
 			: []
 	);
 
-	const rows: MatchRow[] = [];
+	const rows: Array<MatchRow | { line: string; parsed: ListLine; top: WikidataGame }> = [];
 	for (const { line, parsed } of parsedLines) {
 		if ('error' in parsed) {
 			rows.push({ line, status: 'error', error: parsed.error });
@@ -171,27 +176,21 @@ export async function matchLines(
 			rows.push({ line, status: 'stored', game: toMatched(storedHit) });
 			continue;
 		}
-		let suggestion: MatchedGame | null = null;
-		if (wikidata) {
-			const found = await wikidata.search(parsed.title);
-			if (found.length) {
-				const ids = await cacheWikidataGames(db, found.slice(0, 1), now);
-				const top = found[0];
-				const gameId = ids.get(top.wikidataId);
-				if (gameId != null) {
-					const game: MatchedGame = { gameId, name: top.name, year: top.year, minPlayers: top.minPlayers, maxPlayers: top.maxPlayers, source: 'wikidata' };
-					const exact = [top.name, ...top.aliases].map(normalize).includes(normalize(parsed.title));
-					if (exact) {
-						rows.push(owned.has(gameId) ? { line, status: 'owned', game } : { line, status: 'wikidata', game });
-						continue;
-					}
-					suggestion = game;
-				}
-			}
-		}
-		rows.push({ line, status: 'new', entry: parsed, suggestion });
+		const top = wikidata ? (await wikidata.search(parsed.title))[0] : undefined;
+		rows.push(top ? { line, parsed, top } : { line, status: 'new', entry: parsed, suggestion: null });
 	}
-	return rows;
+	// Stored together: three database calls for the chunk, not three a line (50 a request on D1's free plan).
+	const ids = await cacheWikidataGames(db, rows.flatMap((r) => ('top' in r ? [r.top] : [])), now);
+	return rows.map((r) => {
+		if (!('top' in r)) return r;
+		const { line, parsed, top } = r;
+		const gameId = ids.get(top.wikidataId);
+		if (gameId == null) return { line, status: 'new', entry: parsed, suggestion: null };
+		const game: MatchedGame = { gameId, name: top.name, year: top.year, minPlayers: top.minPlayers, maxPlayers: top.maxPlayers, source: 'wikidata' };
+		const exact = [top.name, ...top.aliases].map(normalize).includes(normalize(parsed.title));
+		if (!exact) return { line, status: 'new', entry: parsed, suggestion: game };
+		return owned.has(gameId) ? { line, status: 'owned', game } : { line, status: 'wikidata', game };
+	});
 }
 
 /** A row to add: a matched game, or a line to type in as it was pasted (parsed again here). */

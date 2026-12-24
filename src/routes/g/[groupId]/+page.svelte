@@ -775,7 +775,7 @@
 	}
 	.person[aria-pressed='true'] {
 		background: var(--mark);
-		border-color: var(--mark);
+		border-color: var(--mark-line);
 		color: var(--mark-ink);
 	}
 	.person.fold {

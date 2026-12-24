@@ -6,6 +6,7 @@
 import { all, mapRead, readAll, rowsOf, stmt, type DB, type Read } from './db.ts';
 import { bumpCatalogForGames, bumpCatalogForUser } from './catalog.ts';
 import { searchBgg } from './games.ts';
+import { usedElsewhere } from './standing.ts';
 import { normalize } from '#lib/catalog/normalize.ts';
 import type { BggClient } from './bgg/types.ts';
 
@@ -14,6 +15,12 @@ import type { BggClient } from './bgg/types.ts';
  * BGG id. One that has a BGG id is the hydrate loop's job, so it isn't listed here.
  */
 const UNMATCHED = `(g.is_manual = 1 OR g.source <> 'bgg') AND g.bgg_id IS NULL`;
+
+/**
+ * The unmatched ones person `me` may merge: a typed-in game only when every group using it has them as
+ * a full member (D91). A Wikidata game is public data any group can hold, so it stays open (D57).
+ */
+const mergeable = (me: string) => `${UNMATCHED} AND (g.source = 'wikidata' AND g.is_manual = 0 OR NOT ${usedElsewhere('g.id', me)})`;
 
 export type UnmatchedGame = {
 	gameId: number;
@@ -36,7 +43,7 @@ export function unmatchedGamesRead(db: DB, userId: string): Read<UnmatchedGame[]
 			db,
 			`SELECT g.id, g.name, g.source, g.min_players, g.max_players, g.min_playtime, g.max_playtime
 			 FROM copies c JOIN games g ON g.id = c.game_id
-			 WHERE c.user_id = ?1 AND ${UNMATCHED}`,
+			 WHERE c.user_id = ?1 AND ${mergeable('?1')}`,
 			userId
 		),
 		(rows) =>
@@ -96,7 +103,7 @@ export const CANDIDATES = 5;
 export async function findMatches(db: DB, client: BggClient, userId: string, gameId: number, now: number): Promise<MatchCandidate[] | null> {
 	const own = await all<{ name: string }>(
 		db,
-		`SELECT g.name FROM copies c JOIN games g ON g.id = c.game_id WHERE c.user_id = ?1 AND g.id = ?2 AND ${UNMATCHED}`,
+		`SELECT g.name FROM copies c JOIN games g ON g.id = c.game_id WHERE c.user_id = ?1 AND g.id = ?2 AND ${mergeable('?1')}`,
 		userId,
 		gameId
 	);
@@ -167,7 +174,7 @@ export async function mergeMatches(db: DB, userId: string, pairs: Merge[]): Prom
 			await all<{ id: number }>(
 				db,
 				`SELECT g.id FROM copies c JOIN games g ON g.id = c.game_id
-				 WHERE c.user_id = ?1 AND g.id IN (SELECT value FROM json_each(?2)) AND ${UNMATCHED}`,
+				 WHERE c.user_id = ?1 AND g.id IN (SELECT value FROM json_each(?2)) AND ${mergeable('?1')}`,
 				userId,
 				JSON.stringify(unique.map((p) => p.gameId))
 			)
