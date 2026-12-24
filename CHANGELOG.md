@@ -4,6 +4,8 @@ Box Populi uses semantic versioning and stays at 0.x until Carlo calls a 1.0 (DE
 
 ## Unreleased
 
+## 0.14.1 (2026-12-24)
+
 **Upgrading:** no migrations and no new settings. Docker hosts with their own reverse proxy: publish the app's port as `127.0.0.1:3000:3000`, so nobody can reach it past the proxy and forge the address the rate limits use.
 
 - Switching to another group from its shelf, Group tab, Play tonight or Add page shows that group's own games and settings. The page kept the first group's: saving the Group tab's "away" or "new members" settings then wrote them into the second group.
