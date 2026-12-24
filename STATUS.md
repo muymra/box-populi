@@ -1,8 +1,8 @@
 # Status
 
-Last updated 2026-12-24. Everything under Done is built, and 755 tests pass. Two instances run on Cloudflare Pages: the public demo at `box-populi.pages.dev` (`INSTANCE_MODE=demo`) and Carlo's private instance for his own groups, whose address stays out of this public repo. Both run v0.14.0. **Migrations 0001 to 0032 are applied to production, so they're frozen: schema changes go in new migration files.**
+Last updated 2026-12-24. Everything under Done is built, and 755 tests pass. Two instances run on Cloudflare Pages: the public demo at `box-populi.pages.dev` (`INSTANCE_MODE=demo`) and Carlo's private instance for his own groups, whose address stays out of this public repo. Both run v0.14.1. **Migrations 0001 to 0032 are applied to production, so they're frozen: schema changes go in new migration files.**
 
-**Next up:** 0.14.0 is live on both instances (2026-11-29) with the 2026-11-29 audit (item 75, D90) and its five follow-ups (migrations 0029 to 0032; checked live: both footers say v0.14.0, the demo's marks and catalog endpoints 200, its plays page `x-box-cache: miss`, then `hit`). Carlo announced the app on Threads and r/phboardgames on 2026-11-25. D1 reads after the announcement were checked on 2026-11-26 and stay far under the free plan's 5 million a day (session log). If demo traffic still threatens the account's shared D1 limit, D88 names the two options Carlo didn't take: the demo on its own Cloudflare account, or the paid plan. Testers' question about a night's Here button (session log, 2026-11-21) waits on Carlo; a "Stayed home?" toggle was suggested, not built. Next, a plan for the ranks-file search index; item 46 (moving a group between instances, D68) is low priority. Passkeys and the two-ended complexity range are off the list, and the catalog CSV export went back to the PRD's list (Carlo, 2026-11-11 and 2026-11-12). The PRD's "Planned or possible" list also has filling in details with an AI chatbot (a maybe).
+**Next up:** 0.14.1 is live on both instances (2026-12-24) with the 2026-12-24 audit (item 76, D91). 0.14.0 went live on 2026-11-29 with the 2026-11-29 audit (item 75, D90) and its five follow-ups (migrations 0029 to 0032; checked live: both footers say v0.14.0, the demo's marks and catalog endpoints 200, its plays page `x-box-cache: miss`, then `hit`). Carlo announced the app on Threads and r/phboardgames on 2026-11-25. D1 reads after the announcement were checked on 2026-11-26 and stay far under the free plan's 5 million a day (session log). If demo traffic still threatens the account's shared D1 limit, D88 names the two options Carlo didn't take: the demo on its own Cloudflare account, or the paid plan. Testers' question about a night's Here button (session log, 2026-11-21) waits on Carlo; a "Stayed home?" toggle was suggested, not built. Next, a plan for the ranks-file search index; item 46 (moving a group between instances, D68) is low priority. Passkeys and the two-ended complexity range are off the list, and the catalog CSV export went back to the PRD's list (Carlo, 2026-11-11 and 2026-11-12). The PRD's "Planned or possible" list also has filling in details with an AI chatbot (a maybe).
 
 Agents: tick items as they're done, add a line to the session log at the bottom, and move assumptions to "Verified" with a date and source when you confirm them.
 
@@ -18,7 +18,7 @@ Not secret. Secrets never go in this file.
 | Production URL | `https://box-populi.pages.dev` (demo) |
 | D1 database name and id | `box-populi`, `082d8def-1901-4a9c-bd64-5dfb85b5cf4f`, region APAC (the demo's) |
 | Production migrations | `0001_init.sql` to `0032_catalog_marks.sql` on both instances (0012 to 0016 with 0.4.0 on 2026-11-09, 0017 to 0019 with 0.5.0 on 2026-11-10, 0020 with 0.6.0 on 2026-11-11, 0021 with 0.7.0 on 2026-11-12, 0022 to 0024 with 0.8.0 on 2026-11-13, 0025 with 0.10.0 on 2026-11-20, 0026 and 0027 with 0.12.0 on 2026-11-25, 0028 with 0.13.0 on 2026-11-26, 0029 to 0032 with 0.14.0 on 2026-11-29) |
-| Versions (D44) | Tags `v0.1.0` to `v0.14.0`; v0.14.0 is live on both instances. Each version's notes are in CHANGELOG.md and its GitHub release. |
+| Versions (D44) | Tags `v0.1.0` to `v0.14.1`; v0.14.1 is live on both instances. Each version's notes are in CHANGELOG.md and its GitHub release. |
 | BGG application | approved 2026-11-09; the token is live on Carlo's private instance (see Verified). The demo runs without BGG. |
 
 ## Open
@@ -174,6 +174,3 @@ From memory when the docs were written. Check each before relying on it, then mo
 ## Session log
 
 Entries since the last release; older ones are in [docs/history/session-log.md](./docs/history/session-log.md).
-
-- 2026-11-29: Carlo: "delete the backups". The six exports in the instance clones' `backups/` folder (both instances, taken before 0026, 0028 and 0029) are deleted; restoring now goes through D1 Time Travel.
-- 2026-12-24: Full audit (item 76, D91). Reproduced in Chrome against the old code, then checked fixed: the group switch, the night page, the double-logged play and the play lost offline. With the four "defaults" fixes (a blocked edit, the ended link and the chips checked in Chrome on the sandbox).
